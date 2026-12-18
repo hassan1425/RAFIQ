@@ -1,0 +1,2678 @@
+import { useEffect, useRef, useState } from "react"
+import { supabase } from "./lib/supabase"
+
+const iconMap = {
+  landmark: "🏛️",
+  graduation: "🎓",
+  graduationCap: "🎓",
+  "graduation-cap": "🎓",
+  alert: "🚨",
+  house: "🏠",
+  home: "🏠",
+  car: "🚕",
+  book: "📚",
+  clipboard: "📋",
+  heart: "❤️",
+  hospital: "🏥",
+  info: "ℹ️",
+  users: "👥",
+  phone: "📞",
+  globe: "🌐",
+  link: "🔗",
+}
+
+const colorMap = {
+  blue: {
+    icon: "bg-blue-50",
+    hover: "hover:border-blue-200",
+    title: "group-hover:text-blue-800",
+    link: "text-blue-700",
+  },
+  green: {
+    icon: "bg-green-50",
+    hover: "hover:border-green-200",
+    title: "group-hover:text-green-800",
+    link: "text-green-700",
+  },
+  red: {
+    icon: "bg-red-50",
+    hover: "hover:border-red-200",
+    title: "group-hover:text-red-800",
+    link: "text-red-700",
+  },
+  orange: {
+    icon: "bg-orange-50",
+    hover: "hover:border-orange-200",
+    title: "group-hover:text-orange-800",
+    link: "text-orange-700",
+  },
+  purple: {
+    icon: "bg-purple-50",
+    hover: "hover:border-purple-200",
+    title: "group-hover:text-purple-800",
+    link: "text-purple-700",
+  },
+}
+
+const inputClass =
+  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100"
+
+const buttonClass =
+  "rounded-xl px-5 py-3 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
+
+// تصنيفات نوع المصدر
+const sourceTypes = [
+  { value: "document", label: "مستند أو وثيقة رسمية" },
+  { value: "official_website", label: "موقع إلكتروني رسمي" },
+  { value: "portal", label: "منصة أو بوابة إلكترونية" },
+  { value: "official_entity", label: "جهة أو مؤسسة رسمية" },
+  { value: "academic", label: "مصدر أكاديمي أو بحثي" },
+  { value: "regulation", label: "دليل أو لائحة تنظيمية" },
+  { value: "manual", label: "إدخال يدوي للمعلومات" },
+  { value: "other", label: "مصدر آخر" },
+]
+
+const sourceTypeLabel = (value) =>
+  sourceTypes.find((item) => item.value === value)?.label || "غير محدد"
+
+// ===== الإحصائيات والتحليلات =====
+const analyticsRanges = {
+  day: { label: "يومي", bucket: "day", days: 14 },
+  week: { label: "أسبوعي", bucket: "week", days: 84 },
+  month: { label: "شهري", bucket: "month", days: 365 },
+}
+
+function makeId() {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID()
+  }
+
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16)
+  })
+}
+
+function getStoredId(kind, key) {
+  try {
+    const storage = window[kind]
+    let id = storage.getItem(key)
+
+    if (!id) {
+      id = makeId()
+      storage.setItem(key, id)
+    }
+
+    return id
+  } catch {
+    return makeId()
+  }
+}
+
+// تسجيل حدث تلقائياً: معرّفات عشوائية مجهولة فقط، دون IP أو بيانات شخصية
+function trackEvent(eventType, extra = {}) {
+  try {
+    supabase
+      .from("analytics_events")
+      .insert({
+        event_type: eventType,
+        visitor_id: getStoredId("localStorage", "rafiq_visitor_id"),
+        session_id: getStoredId("sessionStorage", "rafiq_session_id"),
+        section_id: extra.section_id || null,
+        card_id: extra.card_id || null,
+      })
+      .then(({ error }) => {
+        if (error) console.warn("Analytics error:", error.message)
+      })
+  } catch (error) {
+    console.warn("Analytics error:", error)
+  }
+}
+
+function ammanDateString(date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Amman" }).format(
+    date
+  )
+}
+
+function bucketLabel(bucket, kind) {
+  const date = new Date(`${bucket}T00:00:00`)
+
+  if (kind === "month") {
+    return date.toLocaleDateString("ar", { month: "short", year: "2-digit" })
+  }
+
+  return date.toLocaleDateString("ar", { day: "numeric", month: "short" })
+}
+
+function changeLabel(current, previous) {
+  const c = Number(current) || 0
+  const p = Number(previous) || 0
+
+  if (p === 0) {
+    return c > 0 ? { text: "جديد", tone: "up" } : { text: "—", tone: "flat" }
+  }
+
+  const pct = Math.round(((c - p) / p) * 100)
+
+  if (pct === 0) return { text: "0%", tone: "flat" }
+
+  return {
+    text: `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`,
+    tone: pct > 0 ? "up" : "down",
+  }
+}
+
+function AnalyticsStat({ label, value, previous, showChange = true }) {
+  const change = showChange ? changeLabel(value, previous) : null
+  const tone =
+    change?.tone === "up"
+      ? "text-green-700"
+      : change?.tone === "down"
+      ? "text-red-600"
+      : "text-slate-400"
+
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+      <p className="text-sm text-slate-500">{label}</p>
+      <p className="mt-2 text-3xl font-black text-green-800">
+        {(Number(value) || 0).toLocaleString("en-US")}
+      </p>
+      {change && (
+        <p className={`mt-1 text-xs font-bold ${tone}`} dir="ltr">
+          {change.text}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function AnalyticsChart({ rows, bucket }) {
+  if (rows.length === 0) {
+    return (
+      <p className="py-8 text-center text-sm text-slate-400">
+        لا توجد بيانات في هذه الفترة.
+      </p>
+    )
+  }
+
+  const max = Math.max(1, ...rows.map((row) => row.visits))
+
+  return (
+    <div className="flex min-h-[200px] items-end gap-1 sm:gap-2">
+      {rows.map((row) => (
+        <div
+          key={row.bucket}
+          title={`${bucketLabel(row.bucket, bucket)}: ${row.visits} زيارة، ${row.unique_visitors} زائر فريد`}
+          className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1"
+        >
+          <span className="text-[10px] font-bold text-slate-500">
+            {row.visits}
+          </span>
+          <div
+            className="w-full max-w-[28px] rounded-t-lg bg-green-600"
+            style={{
+              height: `${Math.max(4, Math.round((row.visits / max) * 140))}px`,
+            }}
+          />
+          <span className="w-full truncate text-center text-[10px] text-slate-400">
+            {bucketLabel(row.bucket, bucket)}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function AnalyticsTopList({ title, items, emptyText }) {
+  const max = Math.max(1, ...items.map((item) => Number(item.views) || 0))
+
+  return (
+    <div className="rounded-2xl border border-slate-100 p-5">
+      <h4 className="mb-4 font-black text-slate-900">{title}</h4>
+
+      {items.length === 0 ? (
+        <p className="py-4 text-center text-sm text-slate-400">{emptyText}</p>
+      ) : (
+        <ul className="space-y-4">
+          {items.map((item) => (
+            <li key={item.item_id}>
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="font-bold text-slate-700">
+                  {item.item_name}
+                </span>
+                <span className="shrink-0 text-slate-500">
+                  {(Number(item.views) || 0).toLocaleString("en-US")}
+                </span>
+              </div>
+              <div className="mt-1 h-2 rounded-full bg-green-50">
+                <div
+                  className="h-2 rounded-full bg-green-600"
+                  style={{
+                    width: `${((Number(item.views) || 0) / max) * 100}%`,
+                  }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function App() {
+  const [currentPath, setCurrentPath] = useState(window.location.pathname)
+
+  const [activeSection, setActiveSection] = useState("home")
+  const [sections, setSections] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
+
+  const [selectedSection, setSelectedSection] = useState(null)
+  const [selectedCard, setSelectedCard] = useState(null)
+  const [publicCards, setPublicCards] = useState([])
+  const [cardsLoading, setCardsLoading] = useState(false)
+  const [cardsError, setCardsError] = useState("")
+
+  const [session, setSession] = useState(null)
+  const [authChecking, setAuthChecking] = useState(true)
+  const [isAdmin, setIsAdmin] = useState(false)
+
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [loginLoading, setLoginLoading] = useState(false)
+  const [loginError, setLoginError] = useState("")
+
+  const [adminSections, setAdminSections] = useState([])
+  const [cards, setCards] = useState([])
+  const [knowledgeSources, setKnowledgeSources] = useState([])
+  const [adminLoading, setAdminLoading] = useState(false)
+  const [adminError, setAdminError] = useState("")
+  const [successMessage, setSuccessMessage] = useState("")
+  // RAFIQ AI
+const [chatOpen, setChatOpen] = useState(false)
+const [chatMessages, setChatMessages] = useState([])
+const [chatInput, setChatInput] = useState("")
+const [chatLoading, setChatLoading] = useState(false)
+const [chatError, setChatError] = useState("")
+
+  const [activeTab, setActiveTab] = useState("sections")
+  const [sectionForm, setSectionForm] = useState(null)
+  const [cardForm, setCardForm] = useState(null)
+  const [sourceForm, setSourceForm] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  const [analytics, setAnalytics] = useState(null)
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const [analyticsError, setAnalyticsError] = useState("")
+  const [analyticsRange, setAnalyticsRange] = useState("day")
+  const analyticsRequest = useRef(0)
+  const pageViewTracked = useRef(false)
+
+  const isAdminRoute =
+    currentPath.replace(/\/+$/, "") === "/admin"
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPath(window.location.pathname)
+      setSelectedSection(null)
+      setSelectedCard(null)
+    }
+
+    window.addEventListener("popstate", handlePopState)
+
+    return () => {
+      window.removeEventListener("popstate", handlePopState)
+    }
+  }, [])
+
+  function navigate(path) {
+    window.history.pushState({}, "", path)
+    setCurrentPath(path)
+    setSelectedSection(null)
+    setSelectedCard(null)
+    window.scrollTo(0, 0)
+  }
+
+  function goHome() {
+    setSelectedSection(null)
+    setSelectedCard(null)
+    setActiveSection("home")
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  function openSection(section) {
+    if (!session) trackEvent("section_view", { section_id: section.id })
+    setSelectedSection(section)
+    setSelectedCard(null)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  function openCard(card) {
+    if (!session) {
+      trackEvent("card_view", {
+        section_id: selectedSection?.id,
+        card_id: card.id,
+      })
+    }
+    setSelectedCard(card)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  function goBackFromDetails() {
+    if (selectedCard) {
+      setSelectedCard(null)
+    } else {
+      setSelectedSection(null)
+      setPublicCards([])
+    }
+
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  useEffect(() => {
+    let mounted = true
+
+    async function checkSession() {
+      const { data, error } = await supabase.auth.getSession()
+
+      if (!mounted) return
+
+      if (error) {
+        console.error(error)
+      }
+
+      setSession(data?.session || null)
+      setAuthChecking(false)
+    }
+
+    checkSession()
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      if (!mounted) return
+
+      setSession(newSession)
+      setIsAdmin(false)
+      setAuthChecking(false)
+    })
+
+    return () => {
+      mounted = false
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    let mounted = true
+
+    async function verifyAdmin() {
+      setIsAdmin(false)
+
+      if (!session?.user?.id) return
+
+      const { data, error } = await supabase
+        .from("admin_users")
+        .select("user_id, is_active")
+        .eq("user_id", session.user.id)
+        .eq("is_active", true)
+        .maybeSingle()
+
+      if (!mounted) return
+
+      if (error) {
+        console.error("Admin verification error:", error)
+        setAdminError("تعذر التحقق من صلاحيات المدير.")
+        return
+      }
+
+      setIsAdmin(Boolean(data))
+    }
+
+    verifyAdmin()
+
+    return () => {
+      mounted = false
+    }
+  }, [session])
+
+  useEffect(() => {
+    if (isAdminRoute) return
+
+    let mounted = true
+
+    async function loadSections() {
+      setLoading(true)
+      setLoadError("")
+
+      const { data, error } = await supabase
+        .from("sections")
+        .select("*")
+        .eq("is_published", true)
+        .order("sort_order", { ascending: true })
+
+      if (!mounted) return
+
+      if (error) {
+        console.error(error)
+        setLoadError("تعذر تحميل الأقسام حالياً. يرجى المحاولة لاحقاً.")
+        setSections([])
+      } else {
+        setSections(data || [])
+      }
+
+      setLoading(false)
+    }
+
+    loadSections()
+
+    return () => {
+      mounted = false
+    }
+  }, [isAdminRoute])
+
+  useEffect(() => {
+    if (isAdminRoute || !selectedSection) return
+
+    let mounted = true
+
+    async function loadPublicCards() {
+      setCardsLoading(true)
+      setCardsError("")
+      setPublicCards([])
+
+      const { data, error } = await supabase
+        .from("service_cards")
+        .select("*")
+        .eq("section_id", selectedSection.id)
+        .eq("is_published", true)
+        .order("sort_order", { ascending: true })
+
+      if (!mounted) return
+
+      if (error) {
+        console.error("Public cards error:", error)
+        setCardsError("تعذر تحميل الخدمات التابعة لهذا القسم.")
+      } else {
+        setPublicCards(data || [])
+      }
+
+      setCardsLoading(false)
+    }
+
+    loadPublicCards()
+
+    return () => {
+      mounted = false
+    }
+  }, [selectedSection, isAdminRoute])
+
+  async function loadAdminData() {
+    setAdminLoading(true)
+    setAdminError("")
+
+    const [sectionsResult, cardsResult, sourcesResult] = await Promise.all([
+      supabase
+        .from("sections")
+        .select("*")
+        .order("sort_order", { ascending: true }),
+
+      supabase
+        .from("service_cards")
+        .select("*")
+        .order("sort_order", { ascending: true }),
+
+      supabase
+        .from("knowledge_sources")
+        .select("*")
+        .order("created_at", { ascending: false }),
+    ])
+
+    if (sectionsResult.error || cardsResult.error || sourcesResult.error) {
+      console.error(
+        sectionsResult.error || cardsResult.error || sourcesResult.error
+      )
+      setAdminError(
+        "تعذر تحميل بيانات الإدارة أو مصادر المعرفة. تحقق من صلاحيات الجداول."
+      )
+    } else {
+      setAdminSections(sectionsResult.data || [])
+      setCards(cardsResult.data || [])
+      setKnowledgeSources(sourcesResult.data || [])
+    }
+
+    setAdminLoading(false)
+  }
+
+  useEffect(() => {
+    if (isAdminRoute && isAdmin) {
+      loadAdminData()
+    }
+  }, [isAdminRoute, isAdmin])
+
+  // تسجيل الزيارة تلقائياً مرة واحدة لكل تحميل للموقع (دون المدير)
+  useEffect(() => {
+    if (authChecking || isAdminRoute || session) return
+    if (pageViewTracked.current) return
+
+    pageViewTracked.current = true
+    trackEvent("page_view")
+  }, [authChecking, isAdminRoute, session])
+
+  async function loadAnalytics(rangeKey, silent = false) {
+    const requestId = ++analyticsRequest.current
+    const config = analyticsRanges[rangeKey]
+
+    if (!silent) setAnalyticsLoading(true)
+    setAnalyticsError("")
+
+    const now = new Date()
+    const to = new Date(now.getTime() + 60 * 1000)
+    const from = new Date(now.getTime() - config.days * 86400000)
+    const previousFrom = new Date(from.getTime() - config.days * 86400000)
+
+    const [current, previous, active, series, topSections, topCards] =
+      await Promise.all([
+        supabase.rpc("analytics_summary", {
+          p_from: from.toISOString(),
+          p_to: to.toISOString(),
+        }),
+        supabase.rpc("analytics_summary", {
+          p_from: previousFrom.toISOString(),
+          p_to: from.toISOString(),
+        }),
+        supabase.rpc("analytics_active_now"),
+        supabase.rpc("analytics_timeseries", {
+          p_from: from.toISOString(),
+          p_to: to.toISOString(),
+          p_bucket: config.bucket,
+        }),
+        supabase.rpc("analytics_top", {
+          p_from: from.toISOString(),
+          p_to: to.toISOString(),
+          p_kind: "section",
+          p_limit: 5,
+        }),
+        supabase.rpc("analytics_top", {
+          p_from: from.toISOString(),
+          p_to: to.toISOString(),
+          p_kind: "card",
+          p_limit: 5,
+        }),
+      ])
+
+    if (requestId !== analyticsRequest.current) return
+
+    const firstError =
+      current.error ||
+      previous.error ||
+      active.error ||
+      series.error ||
+      topSections.error ||
+      topCards.error
+
+    if (firstError) {
+      console.error("Analytics load error:", firstError)
+      setAnalyticsError(
+        "تعذر تحميل الإحصائيات. تأكد من تشغيل ملف SQL الخاص بالإحصائيات في Supabase."
+      )
+      setAnalyticsLoading(false)
+      return
+    }
+
+    let rows = (series.data || []).map((row) => ({
+      bucket: String(row.bucket),
+      visits: Number(row.visits) || 0,
+      unique_visitors: Number(row.unique_visitors) || 0,
+    }))
+
+    if (config.bucket === "day") {
+      const byDay = new Map(rows.map((row) => [row.bucket, row]))
+      rows = []
+
+      for (let i = config.days - 1; i >= 0; i--) {
+        const key = ammanDateString(new Date(now.getTime() - i * 86400000))
+        rows.push(
+          byDay.get(key) || { bucket: key, visits: 0, unique_visitors: 0 }
+        )
+      }
+    }
+
+    setAnalytics({
+      rangeKey,
+      current: current.data || {},
+      previous: previous.data || {},
+      active: Number(active.data) || 0,
+      rows,
+      topSections: topSections.data || [],
+      topCards: topCards.data || [],
+      updatedAt: new Date(),
+    })
+    setAnalyticsLoading(false)
+  }
+
+  // تحميل الإحصائيات وتحديثها تلقائياً كل دقيقة أثناء فتح التبويب
+  useEffect(() => {
+    if (!(isAdminRoute && isAdmin && activeTab === "analytics")) return
+
+    loadAnalytics(analyticsRange, false)
+
+    const timer = setInterval(() => {
+      loadAnalytics(analyticsRange, true)
+    }, 60000)
+
+    return () => clearInterval(timer)
+  }, [isAdminRoute, isAdmin, activeTab, analyticsRange])
+
+  async function handleLogin(event) {
+    event.preventDefault()
+
+    setLoginLoading(true)
+    setLoginError("")
+    setAdminError("")
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    })
+
+    if (error) {
+      setLoginError(
+        "تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور."
+      )
+      setLoginLoading(false)
+      return
+    }
+
+    const { data: adminData, error: adminCheckError } = await supabase
+      .from("admin_users")
+      .select("user_id, is_active")
+      .eq("user_id", data.user.id)
+      .eq("is_active", true)
+      .maybeSingle()
+
+    if (adminCheckError || !adminData) {
+      await supabase.auth.signOut()
+      setLoginError(
+        "هذا الحساب لا يملك صلاحية الدخول إلى لوحة الإدارة."
+      )
+      setLoginLoading(false)
+      return
+    }
+
+    setSession(data.session)
+    setIsAdmin(true)
+    setPassword("")
+    setLoginLoading(false)
+  }
+
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut()
+
+    if (error) {
+      setAdminError("تعذر تسجيل الخروج. حاول مرة أخرى.")
+      return
+    }
+
+    setSession(null)
+    setIsAdmin(false)
+    setEmail("")
+    setPassword("")
+    setSectionForm(null)
+    setCardForm(null)
+    navigate("/")
+  }
+
+  function newSection() {
+    setSectionForm({
+      id: null,
+      name: "",
+      slug: "",
+      description: "",
+      icon: "landmark",
+      color: "green",
+      sort_order: adminSections.length + 1,
+      is_published: true,
+    })
+  }
+
+  function editSection(section) {
+    setSectionForm({ ...section })
+  }
+
+  async function saveSection(event) {
+    event.preventDefault()
+    if (!sectionForm) return
+
+    setSaving(true)
+    setAdminError("")
+    setSuccessMessage("")
+
+    const payload = {
+      name: sectionForm.name.trim(),
+      slug: sectionForm.slug.trim(),
+      description: sectionForm.description || "",
+      icon: sectionForm.icon || "info",
+      color: sectionForm.color || "green",
+      sort_order: Number(sectionForm.sort_order) || 0,
+      is_published: Boolean(sectionForm.is_published),
+    }
+
+    if (!payload.name || !payload.slug) {
+      setAdminError("يرجى إدخال اسم القسم والمعرّف المختصر.")
+      setSaving(false)
+      return
+    }
+
+    const result = sectionForm.id
+      ? await supabase
+          .from("sections")
+          .update(payload)
+          .eq("id", sectionForm.id)
+      : await supabase.from("sections").insert(payload)
+
+    if (result.error) {
+      console.error(result.error)
+      setAdminError("تعذر حفظ القسم. تحقق من البيانات والصلاحيات.")
+    } else {
+      setSuccessMessage("تم حفظ القسم بنجاح.")
+      setSectionForm(null)
+      await loadAdminData()
+    }
+
+    setSaving(false)
+  }
+
+  async function deleteSection(section) {
+    const confirmed = window.confirm(
+      `هل أنت متأكد من حذف قسم "${section.name}"؟`
+    )
+
+    if (!confirmed) return
+
+    setAdminError("")
+    setSuccessMessage("")
+
+    const { error } = await supabase
+      .from("sections")
+      .delete()
+      .eq("id", section.id)
+
+    if (error) {
+      console.error(error)
+      setAdminError("تعذر حذف القسم. قد توجد بطاقات مرتبطة به.")
+    } else {
+      setSuccessMessage("تم حذف القسم.")
+      await loadAdminData()
+    }
+  }
+
+  function newCard() {
+    setCardForm({
+      id: null,
+      section_id: adminSections[0]?.id || "",
+      title: "",
+      description: "",
+      icon: "info",
+      color: "green",
+      content_type: "text",
+      content: "",
+      source_url: "",
+      sort_order: cards.length + 1,
+      is_published: true,
+      verified_at: null,
+    })
+  }
+
+  function editCard(card) {
+    setCardForm({
+      ...card,
+      content:
+        typeof card.content === "string"
+          ? card.content
+          : JSON.stringify(card.content ?? "", null, 2),
+    })
+  }
+
+  async function saveCard(event) {
+    event.preventDefault()
+    if (!cardForm) return
+
+    setSaving(true)
+    setAdminError("")
+    setSuccessMessage("")
+
+    const payload = {
+      section_id: cardForm.section_id,
+      title: cardForm.title.trim(),
+      description: cardForm.description || "",
+      icon: cardForm.icon || "info",
+      color: cardForm.color || "green",
+      content_type: cardForm.content_type || "text",
+      content: cardForm.content,
+      source_url: cardForm.source_url || null,
+      sort_order: Number(cardForm.sort_order) || 0,
+      is_published: Boolean(cardForm.is_published),
+      verified_at: cardForm.verified_at || null,
+    }
+
+    if (!payload.section_id || !payload.title) {
+      setAdminError("يرجى اختيار القسم وإدخال عنوان البطاقة.")
+      setSaving(false)
+      return
+    }
+
+    const result = cardForm.id
+      ? await supabase
+          .from("service_cards")
+          .update(payload)
+          .eq("id", cardForm.id)
+      : await supabase.from("service_cards").insert(payload)
+
+    if (result.error) {
+      console.error(result.error)
+      setAdminError("تعذر حفظ البطاقة. تحقق من البيانات والصلاحيات.")
+    } else {
+      setSuccessMessage("تم حفظ البطاقة بنجاح.")
+      setCardForm(null)
+      await loadAdminData()
+    }
+
+    setSaving(false)
+  }
+
+  async function deleteCard(card) {
+    const confirmed = window.confirm(
+      `هل أنت متأكد من حذف بطاقة "${card.title}"؟`
+    )
+
+    if (!confirmed) return
+
+    setAdminError("")
+    setSuccessMessage("")
+
+    const { error } = await supabase
+      .from("service_cards")
+      .delete()
+      .eq("id", card.id)
+
+    if (error) {
+      console.error(error)
+      setAdminError("تعذر حذف البطاقة.")
+    } else {
+      setSuccessMessage("تم حذف البطاقة.")
+      await loadAdminData()
+    }
+  }
+
+  function newSource() {
+    setSourceForm({
+      id: null,
+      title: "",
+      source_type: "document",
+      source_url: "",
+      content: "",
+      language: "ar",
+      is_active: true,
+      last_verified_at: new Date().toISOString().slice(0, 10),
+    })
+  }
+
+  function editSource(source) {
+    setSourceForm({
+      ...source,
+      last_verified_at: source.last_verified_at
+        ? source.last_verified_at.slice(0, 10)
+        : "",
+    })
+  }
+
+  async function saveSource(event) {
+    event.preventDefault()
+    if (!sourceForm) return
+
+    setSaving(true)
+    setAdminError("")
+    setSuccessMessage("")
+
+    const payload = {
+      title: sourceForm.title.trim(),
+      source_type: sourceForm.source_type || "other",
+      source_url: sourceForm.source_url.trim() || null,
+      content: sourceForm.content || "",
+      language: sourceForm.language || "ar",
+      is_active: Boolean(sourceForm.is_active),
+      last_verified_at: sourceForm.last_verified_at
+        ? new Date(`${sourceForm.last_verified_at}T00:00:00`).toISOString()
+        : null,
+    }
+
+    if (!payload.title) {
+      setAdminError("يرجى إدخال عنوان المصدر.")
+      setSaving(false)
+      return
+    }
+
+    const result = sourceForm.id
+      ? await supabase
+          .from("knowledge_sources")
+          .update(payload)
+          .eq("id", sourceForm.id)
+      : await supabase.from("knowledge_sources").insert(payload)
+
+    if (result.error) {
+      console.error("Knowledge source save error:", result.error)
+      setAdminError("تعذر حفظ مصدر المعرفة. تحقق من البيانات والصلاحيات.")
+    } else {
+      setSuccessMessage("تم حفظ مصدر المعرفة بنجاح.")
+      setSourceForm(null)
+      await loadAdminData()
+    }
+
+    setSaving(false)
+  }
+
+  async function deleteSource(source) {
+    const confirmed = window.confirm(
+      `هل أنت متأكد من حذف مصدر "${source.title}"؟`
+    )
+
+    if (!confirmed) return
+
+    setAdminError("")
+    setSuccessMessage("")
+
+    const { error } = await supabase
+      .from("knowledge_sources")
+      .delete()
+      .eq("id", source.id)
+
+    if (error) {
+      console.error("Knowledge source delete error:", error)
+      setAdminError("تعذر حذف مصدر المعرفة.")
+    } else {
+      setSuccessMessage("تم حذف مصدر المعرفة.")
+      await loadAdminData()
+    }
+  }
+  async function sendChatMessage(event) {
+  event?.preventDefault()
+
+  const question = chatInput.trim()
+  if (!question || chatLoading) return
+
+  const nextMessages = [
+    ...chatMessages,
+    { role: "user", content: question },
+  ]
+
+  setChatMessages(nextMessages)
+  setChatInput("")
+  setChatLoading(true)
+  setChatError("")
+
+  try {
+    const { data, error } = await supabase.functions.invoke("rafiq-ai", {
+      body: { messages: nextMessages },
+    })
+
+    if (error) throw error
+
+    if (!data?.answer) {
+      throw new Error(data?.error || "لم تصل إجابة من المساعد.")
+    }
+
+    setChatMessages([
+      ...nextMessages,
+      { role: "assistant", content: data.answer },
+    ])
+  } catch (error) {
+    console.error("RAFIQ AI error:", error)
+    setChatError(
+      error?.message || "تعذر الاتصال بالمساعد حالياً. حاول مرة أخرى."
+    )
+  } finally {
+    setChatLoading(false)
+  }
+}
+
+  if (isAdminRoute && authChecking) {
+    return (
+      <div
+        dir="rtl"
+        className="flex min-h-screen items-center justify-center bg-slate-50"
+      >
+        <p className="font-semibold text-slate-500">
+          جارٍ التحقق من الجلسة...
+        </p>
+      </div>
+    )
+  }
+
+  if (isAdminRoute && !isAdmin) {
+    return (
+      <div
+        dir="rtl"
+        className="flex min-h-screen items-center justify-center bg-[#f8faf8] px-4 py-10"
+      >
+        <div className="w-full max-w-md rounded-3xl border border-green-100 bg-white p-7 shadow-xl sm:p-9">
+          <button
+            onClick={() => navigate("/")}
+            className="mb-8 text-sm font-bold text-green-700 hover:text-green-900"
+          >
+            ← العودة إلى رفيق
+          </button>
+
+          <div className="mb-7 text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
+              🔐
+            </div>
+
+            <h1 className="mt-5 text-2xl font-black text-slate-900">
+              لوحة إدارة رفيق
+            </h1>
+
+            <p className="mt-2 text-sm leading-7 text-slate-500">
+              سجّل الدخول باستخدام حساب المدير المعتمد.
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-5">
+            <div>
+              <label className="mb-2 block text-sm font-bold text-slate-700">
+                البريد الإلكتروني
+              </label>
+
+              <input
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={inputClass}
+                placeholder="admin@example.com"
+                dir="ltr"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block text-sm font-bold text-slate-700">
+                كلمة المرور
+              </label>
+
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={inputClass}
+                placeholder="••••••••"
+                dir="ltr"
+              />
+            </div>
+
+            {loginError && (
+              <div className="rounded-xl border border-red-100 bg-red-50 p-4 text-sm leading-7 text-red-700">
+                {loginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loginLoading}
+              className={`${buttonClass} w-full bg-green-700 text-white hover:bg-green-800`}
+            >
+              {loginLoading ? "جارٍ تسجيل الدخول..." : "تسجيل الدخول"}
+            </button>
+          </form>
+
+          <p className="mt-7 text-center text-xs text-slate-400">
+            رفيق — لوحة الإدارة الخاصة
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  if (isAdminRoute && isAdmin) {
+    return (
+      <div dir="rtl" className="min-h-screen bg-[#f4f8f7] text-slate-800">
+        <header className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-5 sm:px-6">
+            <div>
+              <h1 className="text-2xl font-black text-green-800">
+                لوحة إدارة رفيق
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                إدارة محتوى المنصة ومصادر المعلومات
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => navigate("/")}
+                className={`${buttonClass} bg-green-700 text-white hover:bg-green-800`}
+              >
+                تصفح الموقع
+              </button>
+
+              <button
+                onClick={handleLogout}
+                className={`${buttonClass} bg-red-50 text-red-700 hover:bg-red-100`}
+              >
+                تسجيل الخروج
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+          <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-3">
+            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+              <p className="text-sm text-slate-500">إجمالي الأقسام</p>
+              <p className="mt-2 text-3xl font-black text-green-800">
+                {adminSections.length}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+              <p className="text-sm text-slate-500">إجمالي البطاقات</p>
+              <p className="mt-2 text-3xl font-black text-green-800">
+                {cards.length}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+              <p className="text-sm text-slate-500">مصادر المعرفة</p>
+              <p className="mt-2 text-3xl font-black text-green-800">
+                {knowledgeSources.length}
+              </p>
+            </div>
+
+            <div className="col-span-2 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm lg:col-span-1">
+              <p className="text-sm text-slate-500">حالة الحساب</p>
+              <p className="mt-2 font-bold text-green-700">مدير مفعّل</p>
+            </div>
+          </div>
+
+          <div className="mb-6 flex flex-wrap gap-2">
+            <button
+              onClick={() => {
+                setActiveTab("sections")
+                setSectionForm(null)
+                setCardForm(null)
+                setSourceForm(null)
+              }}
+              className={`${buttonClass} ${
+                activeTab === "sections"
+                  ? "bg-green-700 text-white"
+                  : "border border-slate-200 bg-white text-slate-600"
+              }`}
+            >
+              إدارة الأقسام
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab("cards")
+                setSectionForm(null)
+                setCardForm(null)
+                setSourceForm(null)
+              }}
+              className={`${buttonClass} ${
+                activeTab === "cards"
+                  ? "bg-green-700 text-white"
+                  : "border border-slate-200 bg-white text-slate-600"
+              }`}
+            >
+              إدارة البطاقات
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab("sources")
+                setSectionForm(null)
+                setCardForm(null)
+                setSourceForm(null)
+              }}
+              className={`${buttonClass} ${
+                activeTab === "sources"
+                  ? "bg-green-700 text-white"
+                  : "border border-slate-200 bg-white text-slate-600"
+              }`}
+            >
+              مصادر المعلومات
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab("analytics")
+                setSectionForm(null)
+                setCardForm(null)
+                setSourceForm(null)
+              }}
+              className={`${buttonClass} ${
+                activeTab === "analytics"
+                  ? "bg-green-700 text-white"
+                  : "border border-slate-200 bg-white text-slate-600"
+              }`}
+            >
+              الإحصائيات
+            </button>
+
+            <button
+              onClick={loadAdminData}
+              className={`${buttonClass} border border-slate-200 bg-white text-slate-600 hover:bg-slate-50`}
+            >
+              تحديث البيانات ↻
+            </button>
+          </div>
+
+          {adminError && (
+            <div className="mb-5 rounded-xl border border-red-100 bg-red-50 p-4 text-sm leading-7 text-red-700">
+              {adminError}
+            </div>
+          )}
+
+          {successMessage && (
+            <div className="mb-5 rounded-xl border border-green-100 bg-green-50 p-4 text-sm text-green-800">
+              {successMessage}
+            </div>
+          )}
+
+          {adminLoading ? (
+            <div className="rounded-2xl bg-white p-12 text-center text-slate-500">
+              جارٍ تحميل البيانات...
+            </div>
+          ) : (
+            <>
+              {activeTab === "sections" && (
+                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+                  <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xl font-black text-slate-900">
+                        الأقسام
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-500">
+                        إضافة الأقسام وتعديلها وإدارة ظهورها.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={newSection}
+                      className={`${buttonClass} bg-green-700 text-white hover:bg-green-800`}
+                    >
+                      + إضافة قسم
+                    </button>
+                  </div>
+
+                  {sectionForm && (
+                    <form
+                      onSubmit={saveSection}
+                      className="mb-7 rounded-2xl border border-green-100 bg-green-50/50 p-5"
+                    >
+                      <h4 className="mb-5 font-black text-slate-900">
+                        {sectionForm.id ? "تعديل القسم" : "إضافة قسم جديد"}
+                      </h4>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <label className="text-sm font-bold text-slate-700">
+                          اسم القسم
+                          <input
+                            required
+                            className={`${inputClass} mt-2`}
+                            value={sectionForm.name}
+                            onChange={(e) =>
+                              setSectionForm({
+                                ...sectionForm,
+                                name: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          المعرّف المختصر (slug)
+                          <input
+                            required
+                            dir="ltr"
+                            className={`${inputClass} mt-2`}
+                            value={sectionForm.slug}
+                            onChange={(e) =>
+                              setSectionForm({
+                                ...sectionForm,
+                                slug: e.target.value,
+                              })
+                            }
+                            placeholder="official_entities"
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          الوصف
+                          <textarea
+                            className={`${inputClass} mt-2`}
+                            rows="3"
+                            value={sectionForm.description || ""}
+                            onChange={(e) =>
+                              setSectionForm({
+                                ...sectionForm,
+                                description: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          الأيقونة
+                          <input
+                            className={`${inputClass} mt-2`}
+                            value={sectionForm.icon || ""}
+                            onChange={(e) =>
+                              setSectionForm({
+                                ...sectionForm,
+                                icon: e.target.value,
+                              })
+                            }
+                            placeholder="landmark"
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          اللون
+                          <select
+                            className={`${inputClass} mt-2`}
+                            value={sectionForm.color || "green"}
+                            onChange={(e) =>
+                              setSectionForm({
+                                ...sectionForm,
+                                color: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="green">أخضر</option>
+                            <option value="blue">أزرق</option>
+                            <option value="red">أحمر</option>
+                            <option value="orange">برتقالي</option>
+                            <option value="purple">بنفسجي</option>
+                          </select>
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          الترتيب
+                          <input
+                            type="number"
+                            className={`${inputClass} mt-2`}
+                            value={sectionForm.sort_order ?? 0}
+                            onChange={(e) =>
+                              setSectionForm({
+                                ...sectionForm,
+                                sort_order: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <label className="flex items-center gap-3 text-sm font-bold text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(sectionForm.is_published)}
+                            onChange={(e) =>
+                              setSectionForm({
+                                ...sectionForm,
+                                is_published: e.target.checked,
+                              })
+                            }
+                            className="h-5 w-5 accent-green-700"
+                          />
+                          القسم منشور
+                        </label>
+                      </div>
+
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        <button
+                          disabled={saving}
+                          className={`${buttonClass} bg-green-700 text-white`}
+                        >
+                          {saving ? "جارٍ الحفظ..." : "حفظ القسم"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setSectionForm(null)}
+                          className={`${buttonClass} border border-slate-200 bg-white text-slate-600`}
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <div className="space-y-3">
+                    {adminSections.map((section) => (
+                      <div
+                        key={section.id}
+                        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-100 p-4"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-green-50 text-xl">
+                            {iconMap[section.icon] || "📌"}
+                          </span>
+
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800">
+                              {section.name}
+                            </p>
+
+                            <p className="mt-1 text-xs text-slate-400">
+                              {section.slug} · الترتيب {section.sort_order}
+                            </p>
+
+                            <span
+                              className={`mt-2 inline-block text-xs font-bold ${
+                                section.is_published
+                                  ? "text-green-700"
+                                  : "text-slate-400"
+                              }`}
+                            >
+                              {section.is_published ? "منشور" : "مخفي"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => editSection(section)}
+                            className={`${buttonClass} bg-green-50 text-green-700 hover:bg-green-100`}
+                          >
+                            تعديل
+                          </button>
+
+                          <button
+                            onClick={() => deleteSection(section)}
+                            className={`${buttonClass} bg-red-50 text-red-700`}
+                          >
+                            حذف
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    {adminSections.length === 0 && (
+                      <p className="py-8 text-center text-sm text-slate-400">
+                        لا توجد أقسام.
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {activeTab === "cards" && (
+                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+                  <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xl font-black text-slate-900">
+                        بطاقات الخدمات
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-500">
+                        إدارة محتوى البطاقات وربطها بالأقسام.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={newCard}
+                      disabled={adminSections.length === 0}
+                      className={`${buttonClass} bg-green-700 text-white hover:bg-green-800`}
+                    >
+                      + إضافة بطاقة
+                    </button>
+                  </div>
+
+                  {cardForm && (
+                    <form
+                      onSubmit={saveCard}
+                      className="mb-7 rounded-2xl border border-green-100 bg-green-50/50 p-5"
+                    >
+                      <h4 className="mb-5 font-black text-slate-900">
+                        {cardForm.id ? "تعديل البطاقة" : "إضافة بطاقة جديدة"}
+                      </h4>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          القسم
+                          <select
+                            required
+                            className={`${inputClass} mt-2`}
+                            value={cardForm.section_id || ""}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                section_id: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="">اختر القسم</option>
+                            {adminSections.map((section) => (
+                              <option key={section.id} value={section.id}>
+                                {section.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          عنوان البطاقة
+                          <input
+                            required
+                            className={`${inputClass} mt-2`}
+                            value={cardForm.title}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                title: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          نوع المحتوى
+                          <select
+                            className={`${inputClass} mt-2`}
+                            value={cardForm.content_type || "text"}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                content_type: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="text">نص</option>
+                            <option value="phone">رقم هاتف</option>
+                            <option value="link">رابط</option>
+                            <option value="contact">جهة اتصال</option>
+                            <option value="info">معلومات</option>
+                          </select>
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          الوصف
+                          <textarea
+                            rows="2"
+                            className={`${inputClass} mt-2`}
+                            value={cardForm.description || ""}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                description: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          المحتوى
+                          <textarea
+                            rows="4"
+                            className={`${inputClass} mt-2`}
+                            value={
+                              typeof cardForm.content === "string"
+                                ? cardForm.content
+                                : JSON.stringify(cardForm.content ?? "", null, 2)
+                            }
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                content: e.target.value,
+                              })
+                            }
+                            placeholder="أدخل نص البطاقة أو رقم الهاتف أو المعلومات..."
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          رابط المصدر
+                          <input
+                            type="url"
+                            dir="ltr"
+                            className={`${inputClass} mt-2`}
+                            value={cardForm.source_url || ""}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                source_url: e.target.value,
+                              })
+                            }
+                            placeholder="https://"
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          الأيقونة
+                          <input
+                            className={`${inputClass} mt-2`}
+                            value={cardForm.icon || ""}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                icon: e.target.value,
+                              })
+                            }
+                            placeholder="phone"
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          اللون
+                          <select
+                            className={`${inputClass} mt-2`}
+                            value={cardForm.color || "green"}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                color: e.target.value,
+                              })
+                            }
+                          >
+                            <option value="green">أخضر</option>
+                            <option value="blue">أزرق</option>
+                            <option value="red">أحمر</option>
+                            <option value="orange">برتقالي</option>
+                            <option value="purple">بنفسجي</option>
+                          </select>
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          الترتيب
+                          <input
+                            type="number"
+                            className={`${inputClass} mt-2`}
+                            value={cardForm.sort_order ?? 0}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                sort_order: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <label className="flex items-center gap-3 text-sm font-bold text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(cardForm.is_published)}
+                            onChange={(e) =>
+                              setCardForm({
+                                ...cardForm,
+                                is_published: e.target.checked,
+                              })
+                            }
+                            className="h-5 w-5 accent-green-700"
+                          />
+                          البطاقة منشورة
+                        </label>
+                      </div>
+
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        <button
+                          disabled={saving}
+                          className={`${buttonClass} bg-green-700 text-white`}
+                        >
+                          {saving ? "جارٍ الحفظ..." : "حفظ البطاقة"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setCardForm(null)}
+                          className={`${buttonClass} border border-slate-200 bg-white text-slate-600`}
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <div className="space-y-3">
+                    {cards.map((card) => {
+                      const section = adminSections.find(
+                        (item) => item.id === card.section_id
+                      )
+
+                      return (
+                        <div
+                          key={card.id}
+                          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-100 p-4"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-green-50 text-xl">
+                              {iconMap[card.icon] || "📌"}
+                            </span>
+
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-800">
+                                {card.title}
+                              </p>
+
+                              <p className="mt-1 text-xs text-slate-400">
+                                {section?.name || "قسم غير معروف"} ·{" "}
+                                {card.content_type || "نص"}
+                              </p>
+
+                              <span
+                                className={`mt-2 inline-block text-xs font-bold ${
+                                  card.is_published
+                                    ? "text-green-700"
+                                    : "text-slate-400"
+                                }`}
+                              >
+                                {card.is_published ? "منشورة" : "مخفية"}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => editCard(card)}
+                              className={`${buttonClass} bg-green-50 text-green-700 hover:bg-green-100`}
+                            >
+                              تعديل
+                            </button>
+
+                            <button
+                              onClick={() => deleteCard(card)}
+                              className={`${buttonClass} bg-red-50 text-red-700`}
+                            >
+                              حذف
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+
+                    {cards.length === 0 && (
+                      <p className="py-8 text-center text-sm text-slate-400">
+                        لا توجد بطاقات حالياً.
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {activeTab === "sources" && (
+                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+                  <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xl font-black text-green-800">
+                        مصادر المعلومات
+                      </h3>
+                      <p className="mt-1 text-sm leading-7 text-slate-500">
+                        إدارة مصادر المعرفة المحفوظة في جدول knowledge_sources.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={newSource}
+                      className={`${buttonClass} bg-green-700 text-white hover:bg-green-800`}
+                    >
+                      + إضافة مصدر
+                    </button>
+                  </div>
+
+                  {sourceForm && (
+                    <form
+                      onSubmit={saveSource}
+                      className="mb-7 rounded-2xl border border-green-100 bg-green-50/50 p-5"
+                    >
+                      <h4 className="mb-5 font-black text-green-800">
+                        {sourceForm.id ? "تعديل مصدر المعلومات" : "إضافة مصدر معلومات"}
+                      </h4>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          عنوان المصدر
+                          <input
+                            required
+                            className={`${inputClass} mt-2`}
+                            value={sourceForm.title}
+                            onChange={(e) =>
+                              setSourceForm({ ...sourceForm, title: e.target.value })
+                            }
+                            placeholder="أدخل عنوان المصدر"
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          نوع المصدر
+                          <select
+                            className={`${inputClass} mt-2`}
+                            value={sourceForm.source_type || "other"}
+                            onChange={(e) =>
+                              setSourceForm({ ...sourceForm, source_type: e.target.value })
+                            }
+                          >
+                            {sourceTypes.map((type) => (
+                              <option key={type.value} value={type.value}>
+                                {type.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          لغة المصدر
+                          <select
+                            className={`${inputClass} mt-2`}
+                            value={sourceForm.language || "ar"}
+                            onChange={(e) =>
+                              setSourceForm({ ...sourceForm, language: e.target.value })
+                            }
+                          >
+                            <option value="ar">العربية</option>
+                            <option value="en">الإنجليزية</option>
+                            <option value="both">العربية والإنجليزية</option>
+                            <option value="other">أخرى</option>
+                          </select>
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          رابط المصدر
+                          <input
+                            type="url"
+                            dir="ltr"
+                            className={`${inputClass} mt-2`}
+                            value={sourceForm.source_url || ""}
+                            onChange={(e) =>
+                              setSourceForm({ ...sourceForm, source_url: e.target.value })
+                            }
+                            placeholder="https://"
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          محتوى المصدر
+                          <textarea
+                            rows="6"
+                            className={`${inputClass} mt-2`}
+                            value={sourceForm.content || ""}
+                            onChange={(e) =>
+                              setSourceForm({ ...sourceForm, content: e.target.value })
+                            }
+                            placeholder="أدخل محتوى المصدر أو المعلومات المستخلصة منه..."
+                          />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          تاريخ آخر تحقق
+                          <input
+                            type="date"
+                            className={`${inputClass} mt-2`}
+                            value={sourceForm.last_verified_at || ""}
+                            onChange={(e) =>
+                              setSourceForm({
+                                ...sourceForm,
+                                last_verified_at: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+
+                        <label className="flex items-center gap-3 text-sm font-bold text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(sourceForm.is_active)}
+                            onChange={(e) =>
+                              setSourceForm({ ...sourceForm, is_active: e.target.checked })
+                            }
+                            className="h-5 w-5 accent-green-700"
+                          />
+                          المصدر نشط
+                        </label>
+                      </div>
+
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        <button
+                          disabled={saving}
+                          className={`${buttonClass} bg-green-700 text-white hover:bg-green-800`}
+                        >
+                          {saving ? "جارٍ الحفظ..." : "حفظ المصدر"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSourceForm(null)}
+                          className={`${buttonClass} border border-slate-200 bg-white text-slate-600`}
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <div className="space-y-3">
+                    {knowledgeSources.map((source) => (
+                      <div
+                        key={source.id}
+                        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-100 p-4"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-slate-800">{source.title}</p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {sourceTypeLabel(source.source_type)} · {source.language || "لغة غير محددة"}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            المعرّف: {source.id} · آخر تحقق: {source.last_verified_at
+                              ? new Date(source.last_verified_at).toLocaleDateString("ar")
+                              : "غير محدد"}
+                          </p>
+                          <span
+                            className={`mt-2 inline-block text-xs font-bold ${
+                              source.is_active ? "text-green-700" : "text-slate-400"
+                            }`}
+                          >
+                            {source.is_active ? "نشط" : "غير نشط"}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={() => editSource(source)}
+                            className={`${buttonClass} bg-green-50 text-green-700 hover:bg-green-100`}
+                          >
+                            تعديل
+                          </button>
+                          <button
+                            onClick={() => deleteSource(source)}
+                            className={`${buttonClass} bg-red-50 text-red-700`}
+                          >
+                            حذف
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    {knowledgeSources.length === 0 && (
+                      <p className="py-8 text-center text-sm text-slate-400">
+                        لا توجد مصادر معلومات حالياً.
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {activeTab === "analytics" && (
+                <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+                  <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xl font-black text-slate-900">
+                        الإحصائيات والتحليلات
+                      </h3>
+                      <p className="mt-1 text-sm leading-7 text-slate-500">
+                        تُسجَّل زيارات الطلاب وتفاعلهم تلقائياً، وتتحدث الأرقام
+                        كل دقيقة.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(analyticsRanges).map(([key, config]) => (
+                        <button
+                          key={key}
+                          onClick={() => setAnalyticsRange(key)}
+                          className={`${buttonClass} ${
+                            analyticsRange === key
+                              ? "bg-green-700 text-white"
+                              : "border border-slate-200 bg-white text-slate-600"
+                          }`}
+                        >
+                          {config.label}
+                        </button>
+                      ))}
+
+                      <button
+                        onClick={() => loadAnalytics(analyticsRange, false)}
+                        className={`${buttonClass} border border-slate-200 bg-white text-slate-600 hover:bg-slate-50`}
+                      >
+                        تحديث ↻
+                      </button>
+                    </div>
+                  </div>
+
+                  {analyticsError && (
+                    <div className="mb-5 rounded-xl border border-red-100 bg-red-50 p-4 text-sm leading-7 text-red-700">
+                      {analyticsError}
+                    </div>
+                  )}
+
+                  {analyticsLoading && !analytics && (
+                    <div className="py-12 text-center text-slate-500">
+                      جارٍ تحميل الإحصائيات...
+                    </div>
+                  )}
+
+                  {analytics && (
+                    <>
+                      <p className="mb-4 text-xs text-slate-400">
+                        آخر {analyticsRanges[analytics.rangeKey].days} يوماً،
+                        مع المقارنة بالفترة السابقة لها مباشرة.
+                      </p>
+
+                      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-3">
+                        <AnalyticsStat
+                          label="الزيارات"
+                          value={analytics.current.visits}
+                          previous={analytics.previous.visits}
+                        />
+                        <AnalyticsStat
+                          label="الزوار الفريدون"
+                          value={analytics.current.unique_visitors}
+                          previous={analytics.previous.unique_visitors}
+                        />
+                        <AnalyticsStat
+                          label="الجلسات"
+                          value={analytics.current.sessions}
+                          previous={analytics.previous.sessions}
+                        />
+                        <AnalyticsStat
+                          label="مشاهدات الأقسام"
+                          value={analytics.current.section_views}
+                          previous={analytics.previous.section_views}
+                        />
+                        <AnalyticsStat
+                          label="مشاهدات البطاقات"
+                          value={analytics.current.card_views}
+                          previous={analytics.previous.card_views}
+                        />
+                        <AnalyticsStat
+                          label="نشطون الآن (آخر 5 دقائق)"
+                          value={analytics.active}
+                          showChange={false}
+                        />
+                      </div>
+
+                      <div className="mb-6 rounded-2xl border border-slate-100 p-5">
+                        <h4 className="mb-1 font-black text-slate-900">
+                          الزيارات عبر الزمن
+                        </h4>
+                        <p className="mb-5 text-xs text-slate-400">
+                          {analyticsRanges[analytics.rangeKey].bucket === "week"
+                            ? "كل عمود يمثل أسبوعاً، والتاريخ هو بداية الأسبوع."
+                            : analyticsRanges[analytics.rangeKey].bucket ===
+                              "month"
+                            ? "كل عمود يمثل شهراً."
+                            : "كل عمود يمثل يوماً."}
+                        </p>
+
+                        <AnalyticsChart
+                          rows={analytics.rows}
+                          bucket={analyticsRanges[analytics.rangeKey].bucket}
+                        />
+                      </div>
+
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <AnalyticsTopList
+                          title="أكثر الأقسام زيارة"
+                          items={analytics.topSections}
+                          emptyText="لا توجد مشاهدات للأقسام بعد."
+                        />
+                        <AnalyticsTopList
+                          title="أكثر الخدمات استخداماً"
+                          items={analytics.topCards}
+                          emptyText="لا توجد مشاهدات للبطاقات بعد."
+                        />
+                      </div>
+
+                      <p className="mt-6 text-xs leading-6 text-slate-400">
+                        يعتمد التتبع على معرّف عشوائي مجهول فقط، دون جمع عناوين
+                        IP أو أي بيانات شخصية. زيارات المدير لا تُحتسب. آخر
+                        تحديث: {analytics.updatedAt.toLocaleTimeString("ar")}
+                      </p>
+                    </>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+    )
+  }
+
+  return (
+    <div dir="rtl" className="min-h-screen bg-[#f8faf8] text-slate-800">
+      <header className="sticky top-0 z-50 border-b border-green-100 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:px-5 lg:px-8">
+          <button
+            type="button"
+            onClick={goHome}
+            className="shrink-0 text-3xl font-black tracking-tight text-green-800"
+          >
+            رفيق
+          </button>
+
+          <nav className="hidden items-center gap-5 text-sm font-semibold text-slate-600 md:flex lg:gap-8">
+            <button
+              type="button"
+              onClick={goHome}
+              className={`border-b-2 pb-2 transition ${
+                activeSection === "home"
+                  ? "border-green-700 text-green-800"
+                  : "border-transparent hover:text-green-700"
+              }`}
+            >
+              الرئيسية
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSection(null)
+                setSelectedCard(null)
+                setActiveSection("services")
+                document.getElementById("services")?.scrollIntoView({
+                  behavior: "smooth",
+                })
+              }}
+              className={`border-b-2 pb-2 transition ${
+                activeSection === "services"
+                  ? "border-green-700 text-green-800"
+                  : "border-transparent hover:text-green-700"
+              }`}
+            >
+              الخدمات
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSection(null)
+                setSelectedCard(null)
+                setActiveSection("about")
+                document.getElementById("about")?.scrollIntoView({
+                  behavior: "smooth",
+                })
+              }}
+              className={`border-b-2 pb-2 transition ${
+                activeSection === "about"
+                  ? "border-green-700 text-green-800"
+                  : "border-transparent hover:text-green-700"
+              }`}
+            >
+              عن رفيق
+            </button>
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            className="shrink-0 rounded-xl bg-green-700 px-3 py-3 text-xs font-bold text-white transition hover:bg-green-800 sm:px-5 sm:text-sm"
+          >
+            مساعد رفيق الذكي
+          </button>
+        </div>
+      </header>
+
+      <main>
+        {selectedSection ? (
+          <section className="min-h-[75vh] bg-[#f8faf8] px-4 py-12 sm:px-6">
+            <div className="mx-auto max-w-7xl">
+              <button
+                onClick={goBackFromDetails}
+                className="mb-8 rounded-xl border border-slate-100 bg-white px-5 py-3 text-sm font-bold text-green-800 shadow-sm transition hover:bg-green-50"
+              >
+                ←{" "}
+                {selectedCard
+                  ? "العودة إلى الخدمات"
+                  : "العودة إلى الأقسام"}
+              </button>
+
+              {!selectedCard ? (
+                <>
+                  <div className="mb-8">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
+                      {iconMap[selectedSection.icon] || "📌"}
+                    </div>
+
+                    <h1 className="mt-5 text-3xl font-black text-slate-900">
+                      {selectedSection.name}
+                    </h1>
+
+                    <p className="mt-3 max-w-2xl leading-8 text-slate-500">
+                      {selectedSection.description ||
+                        "تصفح الخدمات والمعلومات المتاحة في هذا القسم."}
+                    </p>
+                  </div>
+
+                  {cardsLoading && (
+                    <div className="py-12 text-center text-slate-500">
+                      <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-green-100 border-t-green-700" />
+                      جارٍ تحميل الخدمات...
+                    </div>
+                  )}
+
+                  {cardsError && (
+                    <div className="rounded-2xl border border-red-100 bg-red-50 p-6 text-center text-sm text-red-700">
+                      {cardsError}
+                    </div>
+                  )}
+
+                  {!cardsLoading &&
+                    !cardsError &&
+                    publicCards.length === 0 && (
+                      <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-slate-500">
+                        لا توجد خدمات منشورة في هذا القسم حالياً.
+                      </div>
+                    )}
+
+                  {!cardsLoading &&
+                    !cardsError &&
+                    publicCards.length > 0 && (
+                      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                        {publicCards.map((card) => {
+                          const style =
+                            colorMap[card.color?.toLowerCase()] ||
+                            colorMap.green
+
+                          return (
+                            <button
+                              type="button"
+                              key={card.id}
+                              onClick={() => openCard(card)}
+                              className={`group rounded-2xl border border-slate-100 bg-white p-6 text-right shadow-sm transition duration-300 hover:-translate-y-1 ${style.hover} hover:shadow-xl`}
+                            >
+                              <div
+                                className={`flex h-14 w-14 items-center justify-center rounded-2xl ${style.icon} text-2xl`}
+                              >
+                                {iconMap[card.icon] || "📌"}
+                              </div>
+
+                              <h2
+                                className={`mt-5 text-lg font-bold text-slate-800 ${style.title}`}
+                              >
+                                {card.title}
+                              </h2>
+
+                              <p className="mt-3 text-sm leading-7 text-slate-500">
+                                {card.description ||
+                                  "اضغط لعرض تفاصيل الخدمة."}
+                              </p>
+
+                              <span
+                                className={`mt-5 block text-sm font-bold ${style.link}`}
+                              >
+                                عرض التفاصيل ←
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                </>
+              ) : (
+                <article className="mx-auto max-w-3xl rounded-3xl border border-slate-100 bg-white p-6 shadow-sm sm:p-10">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
+                    {iconMap[selectedCard.icon] || "📌"}
+                  </div>
+
+                  <h1 className="mt-5 text-2xl font-black text-slate-900">
+                    {selectedCard.title}
+                  </h1>
+
+                  {selectedCard.description && (
+                    <p className="mt-4 leading-8 text-slate-500">
+                      {selectedCard.description}
+                    </p>
+                  )}
+
+                  {selectedCard.content_type !== "phone" && (
+                    <div className="mt-8 whitespace-pre-wrap break-words text-base leading-9 text-slate-700">
+                      {typeof selectedCard.content === "string"
+                        ? selectedCard.content
+                        : JSON.stringify(selectedCard.content ?? "", null, 2)}
+                    </div>
+                  )}
+
+                  {selectedCard.content_type === "phone" &&
+                    typeof selectedCard.content === "string" &&
+                    selectedCard.content.trim() && (
+                      <a
+                        href={`tel:${selectedCard.content.replace(
+                          /[^\d+*#]/g,
+                          ""
+                        )}`}
+                        className="mt-6 inline-flex rounded-xl bg-green-700 px-6 py-3 font-bold text-white transition hover:bg-green-800"
+                      >
+                        <span dir="ltr">
+                          اتصال: {selectedCard.content}
+                        </span>
+                      </a>
+                    )}
+
+                  {selectedCard.content_type === "link" &&
+                    typeof selectedCard.content === "string" &&
+                    /^https?:\/\//i.test(selectedCard.content.trim()) && (
+                      <a
+                        href={selectedCard.content.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-6 inline-flex rounded-xl bg-green-700 px-6 py-3 font-bold text-white transition hover:bg-green-800"
+                      >
+                        زيارة الرابط
+                      </a>
+                    )}
+
+                  {selectedCard.source_url && (
+                    <div className="mt-8 border-t border-slate-100 pt-5">
+                      <a
+                        href={selectedCard.source_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm font-bold text-green-700 underline"
+                      >
+                        مصدر المعلومات
+                      </a>
+                    </div>
+                  )}
+                </article>
+              )}
+            </div>
+          </section>
+        ) : (
+          <>
+            <section className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-5 md:pt-14 lg:px-8 lg:pb-20 lg:pt-20">
+              <div className="relative overflow-hidden rounded-[2rem] border border-green-100 bg-white shadow-sm">
+                <div className="absolute -left-20 -top-20 h-72 w-72 rounded-full bg-green-100/60 blur-3xl"></div>
+                <div className="absolute -bottom-28 right-1/3 h-64 w-64 rounded-full bg-emerald-50 blur-3xl"></div>
+
+                <div className="relative grid items-center gap-10 px-5 py-10 sm:px-8 md:grid-cols-2 md:px-12 md:py-12 lg:px-16 lg:py-16">
+                  <div>
+                    <span className="inline-flex items-center gap-2 rounded-full bg-green-50 px-4 py-2 text-sm font-semibold text-green-800">
+                      <span className="h-2 w-2 rounded-full bg-green-600"></span>
+                      رفيق الطالب السعودي في الأردن
+                    </span>
+
+                    <h1 className="mt-7 text-4xl font-black leading-[1.5] text-slate-900 sm:text-5xl lg:text-6xl">
+                      رحلتك الدراسية
+                      <span className="block text-green-700">
+                        أصبحت أسهل.
+                      </span>
+                    </h1>
+
+                    <p className="mt-6 max-w-xl text-base leading-9 text-slate-500 md:text-lg">
+                      أهلاً بك في رفيق؛ وجهتك للوصول إلى المعلومات والخدمات
+                      والجهات المهمة التي تحتاج إليها خلال دراستك وحياتك في
+                      الأردن.
+                    </p>
+
+                    <div className="mt-8 flex items-center gap-3 text-sm font-semibold text-green-800">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green-100">
+                        ✓
+                      </span>
+                      كل ما تحتاجه في مكان واحد
+                    </div>
+                  </div>
+
+                  <div className="relative mx-auto w-full max-w-md">
+                    <div className="rounded-3xl bg-gradient-to-br from-green-100 to-emerald-50 p-4 sm:p-8">
+                      <div className="rounded-2xl border border-white bg-white p-5 shadow-lg shadow-green-900/5 sm:p-8">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-semibold text-green-800">
+                            أهلاً بك
+                          </span>
+                          <span className="text-4xl">🌿</span>
+                        </div>
+
+                        <div className="mt-8">
+                          <h2 className="text-2xl font-extrabold leading-relaxed text-slate-900">
+                            مع رفيق، أنت أقرب لما تحتاج إليه
+                          </h2>
+
+                          <p className="mt-3 text-sm leading-8 text-slate-500">
+                            خدمات ومعلومات وإرشادات تجمع احتياجات الطالب
+                            السعودي في الأردن.
+                          </p>
+                        </div>
+
+                        <div className="mt-7 grid grid-cols-3 gap-2 sm:gap-3">
+                          <div className="rounded-xl bg-green-50 py-4 text-center">
+                            <div className="text-2xl">🎓</div>
+                            <p className="mt-2 text-xs font-semibold text-slate-600">
+                              الدراسة
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl bg-green-50 py-4 text-center">
+                            <div className="text-2xl">🏛️</div>
+                            <p className="mt-2 text-xs font-semibold text-slate-600">
+                              الجهات
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl bg-green-50 py-4 text-center">
+                            <div className="text-2xl">🤝</div>
+                            <p className="mt-2 text-xs font-semibold text-slate-600">
+                              الخدمات
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section
+              id="services"
+              className="scroll-mt-24 bg-white py-16 lg:py-20"
+            >
+              <div className="mx-auto max-w-7xl px-4 sm:px-5 lg:px-8">
+                <div className="mb-11 text-center">
+                  <span className="text-sm font-bold text-green-700">
+                    خدمات رفيق
+                  </span>
+
+                  <h2 className="mt-3 text-3xl font-extrabold text-slate-900 md:text-4xl">
+                    خدمات تهمك في مكان واحد
+                  </h2>
+
+                  <p className="mx-auto mt-4 max-w-2xl text-sm leading-8 text-slate-500 md:text-base">
+                    تصفح الأقسام واكتشف المعلومات التي تساعدك في حياتك
+                    الدراسية واليومية.
+                  </p>
+                </div>
+
+                {loading && (
+                  <div className="py-12 text-center text-slate-500">
+                    <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-green-100 border-t-green-700"></div>
+                    جارٍ تحميل الأقسام...
+                  </div>
+                )}
+
+                {!loading && loadError && (
+                  <div className="rounded-2xl border border-red-100 bg-red-50 p-6 text-center text-sm text-red-700">
+                    {loadError}
+                  </div>
+                )}
+
+                {!loading && !loadError && sections.length === 0 && (
+                  <div className="rounded-2xl border border-slate-100 bg-slate-50 p-8 text-center text-slate-500">
+                    لا توجد أقسام منشورة حالياً.
+                  </div>
+                )}
+
+                {!loading && !loadError && sections.length > 0 && (
+                  <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {sections.map((section) => {
+                      const style =
+                        colorMap[section.color?.toLowerCase()] ||
+                        colorMap.green
+
+                      const icon = iconMap[section.icon] || "📌"
+
+                      return (
+                        <button
+                          type="button"
+                          key={section.id}
+                          onClick={() => openSection(section)}
+                          className={`group rounded-2xl border border-slate-100 bg-[#fcfdfc] p-6 text-right transition duration-300 hover:-translate-y-1 ${style.hover} hover:bg-white hover:shadow-xl hover:shadow-green-900/5`}
+                        >
+                          <div
+                            className={`flex h-14 w-14 items-center justify-center rounded-2xl ${style.icon} text-2xl transition`}
+                          >
+                            {icon}
+                          </div>
+
+                          <h3
+                            className={`mt-5 text-lg font-bold text-slate-800 ${style.title}`}
+                          >
+                            {section.name}
+                          </h3>
+
+                          <p className="mt-3 text-sm leading-7 text-slate-500">
+                            {section.description ||
+                              "اكتشف المعلومات والخدمات المتاحة في هذا القسم."}
+                          </p>
+
+                          <div
+                            className={`mt-5 text-sm font-bold ${style.link}`}
+                          >
+                            عرض التفاصيل ←
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section
+              id="about"
+              className="scroll-mt-24 border-t border-green-100 bg-[#f7faf7] py-16 lg:py-20"
+            >
+              <div className="mx-auto max-w-4xl px-5 text-center">
+                <span className="text-sm font-bold text-green-700">
+                  نبذة عن المبادرة
+                </span>
+
+                <h2 className="mt-3 text-3xl font-extrabold text-slate-900">
+                  عن رفيق
+                </h2>
+
+                <p className="mx-auto mt-6 max-w-3xl text-base leading-9 text-slate-600">
+                  رفيق مبادرة تقنية مستقلة تهدف إلى تسهيل رحلة الطالب السعودي
+                  في الأردن، من خلال جمع المعلومات والخدمات المهمة في منصة
+                  رقمية واحدة، وتوفير تجربة سهلة تساعد الطالب على الوصول إلى
+                  ما يحتاج إليه.
+                </p>
+
+                <div className="mt-7 inline-flex items-center gap-2 rounded-full border border-green-100 bg-white px-5 py-3 text-xs font-medium text-slate-500">
+                  <span className="text-green-700">✓</span>
+                  مبادرة مستقلة لا تمثل جهة حكومية أو رسمية
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+      {/* RAFIQ AI CHAT WINDOW */}
+      {chatOpen && (
+        <div
+          dir="rtl"
+          className="fixed bottom-5 left-5 z-[100] flex h-[520px] w-[calc(100%-40px)] max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        >
+          <div className="flex items-center justify-between bg-green-700 px-4 py-4 text-white">
+            <div>
+              <h3 className="font-bold">مساعد رفيق الذكي</h3>
+              <p className="text-xs text-green-100">
+                كيف يمكنني مساعدتك؟
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setChatOpen(false)}
+              className="rounded-lg px-3 py-2 text-xl hover:bg-green-800"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50 p-4">
+            {chatMessages.length === 0 && (
+              <div className="mt-10 text-center text-sm text-slate-500">
+                أهلاً بك في رفيق، اكتب سؤالك وسأساعدك.
+              </div>
+            )}
+
+            {chatMessages.map((message, index) => (
+              <div
+                key={`${message.role}-${index}`}
+                className={`flex ${
+                  message.role === "user"
+                    ? "justify-start"
+                    : "justify-end"
+                }`}
+              >
+                <div
+                  className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${
+                    message.role === "user"
+                      ? "bg-green-700 text-white"
+                      : "border border-slate-200 bg-white text-slate-800"
+                  }`}
+                >
+                  {message.content}
+                </div>
+              </div>
+            ))}
+
+            {chatLoading && (
+              <div className="text-sm text-slate-500">
+                رفيق يكتب الآن...
+              </div>
+            )}
+
+            {chatError && (
+              <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                {chatError}
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={sendChatMessage}
+            className="flex items-end gap-2 border-t border-slate-200 bg-white p-3"
+          >
+            <textarea
+              value={chatInput}
+              onChange={(event) => setChatInput(event.target.value)}
+              placeholder="اكتب رسالتك هنا..."
+              rows={2}
+              className="min-w-0 flex-1 resize-none rounded-xl border border-slate-300 p-3 text-sm outline-none focus:border-green-600"
+            />
+
+            <button
+              type="submit"
+              disabled={chatLoading || !chatInput.trim()}
+              className="rounded-xl bg-green-700 px-4 py-3 text-sm font-bold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              إرسال
+            </button>
+          </form>
+        </div>
+      )}
+
+      <footer className="bg-slate-900 px-5 py-8 text-center text-sm text-slate-400">
+        <p className="text-xl font-extrabold text-white">رفيق</p>
+        <p className="mt-2">رفيقك في رحلتك الدراسية في الأردن</p>
+        <div className="mx-auto my-5 h-px max-w-xs bg-white/10"></div>
+        <p className="text-xs">
+          ©️ {new Date().getFullYear()} جميع الحقوق محفوظة.
+        </p>
+      </footer>
+    </div>
+  )
+}
+
+export default App
