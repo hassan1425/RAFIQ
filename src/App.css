@@ -182,3 +182,16 @@
     border-right-color: var(--border);
   }
 }
+/* خلفية مقدمة رفيق الرئيسية */
+/* خلفية مقدمة رفيق الرئيسية */
+.rafeeq-hero-bg {
+  position: relative;
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0.40)),
+    url("/rafeeq-hero.jpeg") !important;
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  min-height: 500px;
+}
+

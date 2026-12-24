@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { supabase } from "./lib/supabase"
 
 const iconMap = {
+  // الرموز الحالية
   landmark: "🏛️",
   graduation: "🎓",
   graduationCap: "🎓",
@@ -19,6 +20,125 @@ const iconMap = {
   phone: "📞",
   globe: "🌐",
   link: "🔗",
+
+  maleChef: "👨‍🍳",
+  tailor: "🧵",
+  farmer: "👨‍🌾",
+  ram: "🐏",
+  keys: "🔑",
+  meat: "🥩",
+
+  // التعليم والمدارس
+  school: "🏫",
+  teacher: "👨‍🏫",
+  teachers: "👩‍🏫",
+  student: "🧑‍🎓",
+  students: "👨‍🎓",
+  university: "🎓",
+  college: "🏫",
+  classroom: "📚",
+  library: "📖",
+  certificate: "📜",
+  training: "💻",
+
+  // الرياضة والملاعب
+  stadium: "🏟️",
+  football: "⚽",
+  soccer: "⚽",
+  basketball: "🏀",
+  tennis: "🎾",
+  volleyball: "🏐",
+  sports: "🏆",
+  gym: "🏋️",
+  swimming: "🏊",
+  running: "🏃‍♂️",
+
+  // الحدائق والترفيه
+  park: "🌳",
+  garden: "🌷",
+  trees: "🌲",
+  playground: "🛝",
+  camping: "🏕️",
+  beach: "🏖️",
+  mountain: "⛰️",
+  entertainment: "🎡",
+
+  // الصحة والطوارئ
+  medical: "⚕️",
+  clinic: "🩺",
+  pharmacy: "💊",
+  ambulance: "🚑",
+  emergency: "🚨",
+  firstAid: "🩹",
+  dentist: "🦷",
+  laboratory: "🔬",
+
+  // الجهات والخدمات الحكومية
+  government: "🏛️",
+  ministry: "🏢",
+  police: "👮",
+  civilDefense: "🚒",
+  fireStation: "🚒",
+  municipality: "🏙️",
+  court: "⚖️",
+
+  // المواصلات
+  transportation: "🚌",
+  bus: "🚌",
+  train: "🚆",
+  metro: "🚇",
+  airplane: "✈️",
+  airport: "🛫",
+  taxi: "🚕",
+  parking: "🅿️",
+  bicycle: "🚲",
+
+  // السياحة والضيافة
+  hotel: "🏨",
+  tourism: "🗺️",
+  restaurant: "🍽️",
+  cafe: "☕",
+  coffee: "☕",
+  shopping: "🛍️",
+  market: "🏪",
+
+  // التقنية والخدمات الرقمية
+  computer: "💻",
+  technology: "🖥️",
+  internet: "🌐",
+  wifi: "📶",
+  mobile: "📱",
+  email: "📧",
+  website: "🌍",
+  settings: "⚙️",
+  support: "🛠️",
+
+  // المال والأعمال
+  bank: "🏦",
+  money: "💰",
+  wallet: "👛",
+  payment: "💳",
+  business: "💼",
+  work: "💼",
+  briefcase: "💼",
+
+  // المجتمع والخدمات العامة
+  mosque: "🕌",
+  prayer: "🤲",
+  family: "👨‍👩‍👧‍👦",
+  community: "🤝",
+  volunteer: "❤️",
+  charity: "🎁",
+  accessibility: "♿",
+  documents: "📄",
+  calendar: "📅",
+  location: "📍",
+  map: "🗺️",
+  news: "📰",
+  announcement: "📢",
+  event: "🎉",
+  star: "⭐",
+  favorite: "❤️",
 }
 
 const colorMap = {
@@ -292,6 +412,22 @@ function App() {
   const [successMessage, setSuccessMessage] = useState("")
   // RAFIQ AI
 const [chatOpen, setChatOpen] = useState(false)
+const [pushSupported, setPushSupported] = useState(false)
+const [pushPermission, setPushPermission] = useState("default")
+const [pushLoading, setPushLoading] = useState(false)
+const [pushMessage, setPushMessage] = useState("")
+useEffect(() => {
+  const supported =
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window
+
+  setPushSupported(supported)
+
+  if ("Notification" in window) {
+    setPushPermission(Notification.permission)
+  }
+}, [])
 const [chatMessages, setChatMessages] = useState([])
 const [chatInput, setChatInput] = useState("")
 const [chatLoading, setChatLoading] = useState(false)
@@ -304,6 +440,20 @@ const [chatError, setChatError] = useState("")
   const [saving, setSaving] = useState(false)
 
   const [analytics, setAnalytics] = useState(null)
+  const [announcements, setAnnouncements] = useState([])
+  const [publicAnnouncements, setPublicAnnouncements] = useState([])
+  const [showAllAnnouncements, setShowAllAnnouncements] = useState(false)
+  const [expandedAnnouncementIds, setExpandedAnnouncementIds] = useState([])
+const [announcementForm, setAnnouncementForm] = useState({
+  title: "",
+  content: "",
+  external_url: "",
+  is_published: false,
+})
+const [announcementLoading, setAnnouncementLoading] = useState(false)
+const [announcementSaving, setAnnouncementSaving] = useState(false)
+const [editingAnnouncementId, setEditingAnnouncementId] = useState(null)
+const [announcementFile, setAnnouncementFile] = useState(null)
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [analyticsError, setAnalyticsError] = useState("")
   const [analyticsRange, setAnalyticsRange] = useState("day")
@@ -404,6 +554,9 @@ const [chatError, setChatError] = useState("")
       subscription.unsubscribe()
     }
   }, [])
+  useEffect(() => {
+  loadPublicAnnouncements()
+}, [])
 
   useEffect(() => {
     let mounted = true
@@ -997,6 +1150,202 @@ const [chatError, setChatError] = useState("")
       await loadAdminData()
     }
   }
+  async function subscribeToPush() {
+  if (pushLoading) return
+
+  setPushLoading(true)
+  setPushMessage("")
+
+  try {
+    if (!pushSupported) {
+      throw new Error("المتصفح لا يدعم الإشعارات.")
+    }
+
+    const publicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY
+
+    if (!publicKey) {
+      throw new Error("مفتاح الإشعارات العام غير موجود.")
+    }
+
+    const permission = await Notification.requestPermission()
+    setPushPermission(permission)
+
+    if (permission !== "granted") {
+      throw new Error("لم يتم السماح بالإشعارات.")
+    }
+
+    const registration = await navigator.serviceWorker.ready
+
+    const applicationServerKey = Uint8Array.from(
+      atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")),
+      (char) => char.charCodeAt(0)
+    )
+
+    let subscription = await registration.pushManager.getSubscription()
+
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey,
+      })
+    }
+
+    const { error } = await supabase.functions.invoke("subscribe-push", {
+      body: subscription.toJSON(),
+    })
+
+    if (error) throw error
+
+    setPushMessage("تم تفعيل الإشعارات بنجاح.")
+  } catch (error) {
+    console.error("Push subscription error:", error)
+    setPushMessage(
+      error?.message || "تعذر تفعيل الإشعارات حالياً."
+    )
+  } finally {
+    setPushLoading(false)
+  }
+}
+async function loadAnnouncements() {
+  setAnnouncementLoading(true)
+
+  try {
+    const { data, error } = await supabase
+      .from("announcements")
+      .select("*")
+      .order("created_at", { ascending: false })
+
+    if (error) throw error
+
+    setAnnouncements(data || [])
+  } catch (error) {
+    console.error("Load announcements error:", error)
+    alert("تعذر تحميل الإعلانات.")
+  } finally {
+    setAnnouncementLoading(false)
+  }
+}
+async function loadPublicAnnouncements() {
+  try {
+    const { data, error } = await supabase
+      .from("announcements")
+      .select("*")
+      .eq("is_published", true)
+      .order("created_at", { ascending: false })
+
+    if (error) throw error
+
+    setPublicAnnouncements(data || [])
+  } catch (error) {
+    console.error("Load public announcements error:", error)
+  }
+}
+async function saveAnnouncement() {
+  if (!announcementForm.title.trim()) {
+    alert("اكتب عنوان الإعلان أولاً.")
+    return
+  }
+
+  setAnnouncementSaving(true)
+
+  try {
+    let mediaUrl = null
+    let mediaType = null
+
+    if (announcementFile) {
+      const fileExtension = announcementFile.name.split(".").pop()
+      const filePath = `announcements/${crypto.randomUUID()}.${fileExtension}`
+
+      const { error: uploadError } = await supabase.storage
+        .from("rafiq-media")
+        .upload(filePath, announcementFile)
+
+      if (uploadError) throw uploadError
+
+      const { data } = supabase.storage
+        .from("rafiq-media")
+        .getPublicUrl(filePath)
+
+      mediaUrl = data.publicUrl
+      mediaType = announcementFile.type.startsWith("video/") ||
+  /\.(mp4|webm|ogg|mov|m4v)$/i.test(announcementFile.name)
+    ? "video"
+    : "image"
+    }
+
+    const announcementData = {
+  ...announcementForm,
+}
+
+if (announcementFile) {
+  announcementData.media_url = mediaUrl
+  announcementData.media_type = mediaType
+}
+
+let query
+
+if (editingAnnouncementId) {
+  query = supabase
+    .from("announcements")
+    .update(announcementData)
+    .eq("id", editingAnnouncementId)
+} else {
+  query = supabase
+    .from("announcements")
+    .insert({
+      ...announcementData,
+      media_url: mediaUrl,
+      media_type: mediaType,
+    })
+}
+
+const { error } = await query
+
+if (error) throw error
+
+if (!editingAnnouncementId && announcementData.is_published) {
+  const { data: notificationData, error: notificationError } =
+    await supabase.functions.invoke("send-notification", {
+      body: {
+        title: announcementData.title,
+        body: announcementData.content,
+        url: "/",
+      },
+    })
+
+  if (notificationError) {
+    console.error("Push notification error:", notificationError)
+  } else {
+    console.log("Push notification result:", notificationData)
+  }
+} 
+  }
+  catch (error) {
+    console.error("Save announcement error:", error)
+    alert("تعذر حفظ الإعلان. راجع صلاحيات التخزين والجدول.")
+  } finally {
+    setAnnouncementSaving(false)
+  }
+}
+async function deleteAnnouncement(id) {
+  const confirmed = window.confirm("هل أنت متأكد من حذف هذا الإعلان؟")
+  if (!confirmed) return
+
+  try {
+    const { error } = await supabase
+      .from("announcements")
+      .delete()
+      .eq("id", id)
+
+    if (error) throw error
+
+    await loadAnnouncements()
+    alert("تم حذف الإعلان بنجاح.")
+  } catch (error) {
+    console.error("Delete announcement error:", error)
+    alert("تعذر حذف الإعلان.")
+  }
+}
   async function sendChatMessage(event) {
   event?.preventDefault()
 
@@ -1262,6 +1611,22 @@ const [chatError, setChatError] = useState("")
             >
               الإحصائيات
             </button>
+            <button
+  onClick={() => {
+    setActiveTab("announcements")
+    loadAnnouncements()
+    setSectionForm(null)
+    setCardForm(null)
+    setSourceForm(null)
+  }}
+  className={`${buttonClass} ${
+    activeTab === "announcements"
+      ? "bg-green-700 text-white"
+      : "border border-slate-200 bg-white text-slate-600"
+  }`}
+>
+  إدارة الإعلانات
+</button>
 
             <button
               onClick={loadAdminData}
@@ -2131,6 +2496,213 @@ const [chatError, setChatError] = useState("")
                   )}
                 </section>
               )}
+              {activeTab === "announcements" && (
+  <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+    <div className="mb-6">
+      <h3 className="text-xl font-bold text-slate-800">
+        إدارة الإعلانات
+      </h3>
+      <p className="mt-2 text-sm text-slate-500">
+        أضف إعلاناً جديداً وانشره لزوار رفيق.
+      </p>
+    </div>
+
+    <div className="space-y-4 rounded-xl bg-slate-50 p-4">
+      <div>
+        <label className="mb-2 block text-sm font-bold text-slate-700">
+          عنوان الإعلان
+        </label>
+        <input
+          type="text"
+          value={announcementForm.title}
+          onChange={(e) =>
+            setAnnouncementForm({
+              ...announcementForm,
+              title: e.target.value,
+            })
+          }
+          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+          placeholder="اكتب عنوان الإعلان"
+        />
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-bold text-slate-700">
+          محتوى الإعلان
+        </label>
+        <textarea
+          value={announcementForm.content}
+          onChange={(e) =>
+            setAnnouncementForm({
+              ...announcementForm,
+              content: e.target.value,
+            })
+          }
+          rows={4}
+          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+          placeholder="اكتب تفاصيل الإعلان..."
+        />
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-bold text-slate-700">
+          صورة أو فيديو
+        </label>
+        <input
+          type="file"
+          accept="image/*,video/*"
+          onChange={(e) =>
+            setAnnouncementFile(e.target.files?.[0] || null)
+          }
+          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+        />
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-bold text-slate-700">
+          رابط خارجي (اختياري)
+        </label>
+        <input
+          type="url"
+          value={announcementForm.external_url}
+          onChange={(e) =>
+            setAnnouncementForm({
+              ...announcementForm,
+              external_url: e.target.value,
+            })
+          }
+          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+          placeholder="https://..."
+        />
+      </div>
+
+      <label className="flex items-center gap-2 text-sm font-bold text-slate-700">
+        <input
+          type="checkbox"
+          checked={announcementForm.is_published}
+          onChange={(e) =>
+            setAnnouncementForm({
+              ...announcementForm,
+              is_published: e.target.checked,
+            })
+          }
+        />
+        نشر الإعلان مباشرة
+      </label>
+
+      <button
+        type="button"
+        onClick={saveAnnouncement}
+        disabled={announcementSaving}
+        className="rounded-xl bg-green-700 px-6 py-3 text-sm font-bold text-white hover:bg-green-800 disabled:opacity-60"
+      >
+        {announcementSaving
+  ? "جارٍ الحفظ..."
+  : editingAnnouncementId
+    ? "حفظ التعديلات"
+    : "حفظ الإعلان"}
+      </button>
+      {editingAnnouncementId && (
+  <button
+    type="button"
+    onClick={() => {
+      setEditingAnnouncementId(null)
+      setAnnouncementForm({
+        title: "",
+        content: "",
+        external_url: "",
+        is_published: false,
+      })
+      setAnnouncementFile(null)
+    }}
+    className="rounded-xl border border-slate-300 px-6 py-3 text-sm font-bold text-slate-600"
+  >
+    إلغاء التعديل
+  </button>
+)}
+    </div>
+
+    <div className="mt-8">
+      <h4 className="mb-4 text-lg font-bold text-slate-800">
+        الإعلانات السابقة
+      </h4>
+
+      {announcementLoading ? (
+        <p className="text-sm text-slate-500">جارٍ تحميل الإعلانات...</p>
+      ) : announcements.length === 0 ? (
+        <p className="text-sm text-slate-500">لا توجد إعلانات حتى الآن.</p>
+      ) : (
+        <div className="space-y-3">
+          {announcements.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-xl border border-slate-200 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="font-bold text-slate-800">
+                  {
+                  item.title}
+                </h5>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
+                  {item.is_published ? "منشور" : "مسودة"}
+                </span>
+                <div className="flex gap-2">
+  <button
+    type="button"
+    onClick={() => {
+      setEditingAnnouncementId(item.id)
+      setAnnouncementForm({
+        title: item.title || "",
+        content: item.content || "",
+        external_url: item.external_url || "",
+        is_published: item.is_published,
+      })
+      setAnnouncementFile(null)
+    }}
+    className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700"
+  >
+    تعديل
+  </button>
+
+  <button
+    type="button"
+    onClick={() => deleteAnnouncement(item.id)}
+    className="rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-700"
+  >
+    حذف
+  </button>
+</div>
+              </div>
+
+              <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">
+                {item.content}
+              </p>
+
+              {item.media_url && item.media_type === "image" && (
+                <img
+                  src={item.media_url}
+                  alt={item.title}
+                  className="mt-3 max-h-64 rounded-xl object-contain"
+                />
+              )}
+
+        
+
+              {item.media_url && item.media_type === "video" && (
+                <video
+                  src={item.media_url}
+                  controls
+                  className="mt-3 max-h-64 w-full rounded-xl"
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  </section>
+)}
+
             </>
           )}
         </main>
@@ -2202,14 +2774,42 @@ const [chatError, setChatError] = useState("")
             </button>
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setChatOpen(true)}
-            className="shrink-0 rounded-xl bg-green-700 px-3 py-3 text-xs font-bold text-white transition hover:bg-green-800 sm:px-5 sm:text-sm"
-          >
-            مساعد رفيق الذكي
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+  <button
+    type="button"
+    onClick={subscribeToPush}
+    disabled={!pushSupported || pushLoading}
+    className="rounded-xl border border-green-200 bg-white px-3 py-3 text-xs font-bold text-green-800 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+  >
+    {pushLoading
+      ? "جارٍ التفعيل..."
+      : !pushSupported
+      ? "الإشعارات غير مدعومة"
+      : pushPermission === "denied"
+      ? "الإشعارات محظورة"
+      : "تفعيل الإشعارات 🔔"}
+  </button>
+
+  <button
+    type="button"
+    onClick={() => setChatOpen(true)}
+    className="rounded-xl bg-green-700 px-3 py-3 text-xs font-bold text-white transition hover:bg-green-800 sm:px-5 sm:text-sm"
+  >
+    مساعد رفيق الذكي
+  </button>
+</div>
+
+{pushMessage && (
+  <p className="absolute left-4 top-full z-50 mt-2 max-w-xs rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 shadow-lg">
+    {pushMessage}
+  </p>
+)}
         </div>
+        {pushMessage && (
+  <p className="mt-2 text-xs font-medium text-green-700">
+    {pushMessage}
+  </p>
+)}
       </header>
 
       <main>
@@ -2379,88 +2979,220 @@ const [chatError, setChatError] = useState("")
           </section>
         ) : (
           <>
-            <section className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-5 md:pt-14 lg:px-8 lg:pb-20 lg:pt-20">
-              <div className="relative overflow-hidden rounded-[2rem] border border-green-100 bg-white shadow-sm">
-                <div className="absolute -left-20 -top-20 h-72 w-72 rounded-full bg-green-100/60 blur-3xl"></div>
-                <div className="absolute -bottom-28 right-1/3 h-64 w-64 rounded-full bg-emerald-50 blur-3xl"></div>
+           <section className="mx-auto max-w-7xl px-4 pb-14 pt-8 sm:px-5 md:pt-12 lg:px-8 lg:pb-16 lg:pt-16">
+  <div className="rafeeq-hero-bg relative overflow-hidden rounded-[2rem] border border-green-100 px-5 py-10 shadow-sm sm:px-8 sm:py-12 lg:px-16 lg:py-14">
 
-                <div className="relative grid items-center gap-10 px-5 py-10 sm:px-8 md:grid-cols-2 md:px-12 md:py-12 lg:px-16 lg:py-16">
-                  <div>
-                    <span className="inline-flex items-center gap-2 rounded-full bg-green-50 px-4 py-2 text-sm font-semibold text-green-800">
-                      <span className="h-2 w-2 rounded-full bg-green-600"></span>
-                      رفيق الطالب السعودي في الأردن
-                    </span>
+    {/* خلفية زخرفية */}
+    <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-green-100/50 blur-3xl" />
+    <div className="pointer-events-none absolute -bottom-28 right-0 h-72 w-72 rounded-full bg-emerald-50 blur-3xl" />
 
-                    <h1 className="mt-7 text-4xl font-black leading-[1.5] text-slate-900 sm:text-5xl lg:text-6xl">
-                      رحلتك الدراسية
-                      <span className="block text-green-700">
-                        أصبحت أسهل.
-                      </span>
-                    </h1>
+    <div className="relative mx-auto max-w-4xl text-center">
 
-                    <p className="mt-6 max-w-xl text-base leading-9 text-slate-500 md:text-lg">
-                      أهلاً بك في رفيق؛ وجهتك للوصول إلى المعلومات والخدمات
-                      والجهات المهمة التي تحتاج إليها خلال دراستك وحياتك في
-                      الأردن.
-                    </p>
+      {/* الشارة التعريفية */}
+      <span className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-black/25 px-4 py-2 text-sm font-bold text-white backdrop-blur-sm">
+        رفيق الطالب السعودي في الأردن
+      </span>
 
-                    <div className="mt-8 flex items-center gap-3 text-sm font-semibold text-green-800">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-green-100">
-                        ✓
-                      </span>
-                      كل ما تحتاجه في مكان واحد
-                    </div>
-                  </div>
+      {/* العنوان الرئيسي */}
+      <h1 className="mt-7 text-4xl font-black leading-[1.4] tracking-tight text-white sm:text-5xl lg:text-6xl">
+        رحلتك الدراسية
+        <span className="block text-[#86EFAC]">
+          أصبحت أسهل.
+        </span>
+      </h1>
 
-                  <div className="relative mx-auto w-full max-w-md">
-                    <div className="rounded-3xl bg-gradient-to-br from-green-100 to-emerald-50 p-4 sm:p-8">
-                      <div className="rounded-2xl border border-white bg-white p-5 shadow-lg shadow-green-900/5 sm:p-8">
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-semibold text-green-800">
-                            أهلاً بك
-                          </span>
-                          <span className="text-4xl">🌿</span>
-                        </div>
+      {/* العبارة التعريفية */}
+      <h2 className="mt-5 text-xl font-extrabold leading-relaxed text-white sm:text-2xl">
+        مع رفيق، أنت أقرب لما تحتاج إليه.
+      </h2>
 
-                        <div className="mt-8">
-                          <h2 className="text-2xl font-extrabold leading-relaxed text-slate-900">
-                            مع رفيق، أنت أقرب لما تحتاج إليه
-                          </h2>
+      {/* النص التعريفي */}
+      <p className="mx-auto mt-4 max-w-3xl text-base leading-9 text-white sm:text-lg">
+        وجهتك للوصول إلى المعلومات الموثوقة والخدمات والجهات المهمة التي تحتاج إليها خلال دراستك وحياتك في الأردن، لتجد احتياجاتك في مكان واحد وبكل سهولة.
+      </p>
 
-                          <p className="mt-3 text-sm leading-8 text-slate-500">
-                            خدمات ومعلومات وإرشادات تجمع احتياجات الطالب
-                            السعودي في الأردن.
-                          </p>
-                        </div>
+      {/* مجالات رفيق */}
+      <div className="mx-auto mt-9 grid max-w-2xl grid-cols-3 gap-3 sm:gap-5">
 
-                        <div className="mt-7 grid grid-cols-3 gap-2 sm:gap-3">
-                          <div className="rounded-xl bg-green-50 py-4 text-center">
-                            <div className="text-2xl">🎓</div>
-                            <p className="mt-2 text-xs font-semibold text-slate-600">
-                              الدراسة
-                            </p>
-                          </div>
+        <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
+          <div className="text-3xl">🏛️</div>
+          <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
+            الجهات الرسمية
+          </p>
+        </div>
 
-                          <div className="rounded-xl bg-green-50 py-4 text-center">
-                            <div className="text-2xl">🏛️</div>
-                            <p className="mt-2 text-xs font-semibold text-slate-600">
-                              الجهات
-                            </p>
-                          </div>
+        <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
+        <div className="text-3xl">🎓</div>
+          <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
+           الدراسة
+          </p>
+        </div>
 
-                          <div className="rounded-xl bg-green-50 py-4 text-center">
-                            <div className="text-2xl">🤝</div>
-                            <p className="mt-2 text-xs font-semibold text-slate-600">
-                              الخدمات
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+        <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
+          <div className="text-3xl">🤝</div>
+          <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
+            الخدمات
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
+          <div className="text-3xl">🏞️</div>
+          <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
+          الترفيه
+          </p>
+          </div>
+
+          <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
+          <div className="text-3xl">🏟️</div>
+          <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
+          الرياضة
+          </p>
+          </div> 
+
+          <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
+          <div className="text-3xl">💬</div>
+          <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
+          التواصل
+          </p>
+          </div>
+
+          
+
+      </div>
+
+      {/* العبارة الختامية */}
+      <div className="mt-8 inline-flex items-center gap-3 rounded-full border border-white/60 bg-white/90 px-5 py-3 shadow-sm backdrop-blur-sm">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-green-100 font-bold text-green-700">
+          ✓
+        </span>
+        <span className="text-sm font-bold text-green-800 sm:text-base">
+          كل ما تحتاجه في مكان واحد
+        </span>
+      </div>
+
+    </div>
+  </div>
+</section>
+            {publicAnnouncements.length > 0 && (
+  <section className="bg-slate-50 px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-7xl">
+
+      <div className="mb-8 text-center">
+        <span className="text-sm font-bold text-green-700">
+          جديد رفيق
+        </span>
+
+        <h2 className="mt-2 text-2xl font-black text-slate-800">
+          الإعلانات والأخبار
+        </h2>
+
+        <p className="mt-2 text-sm text-slate-500">
+          تابع آخر الإعلانات والمستجدات
+        </p>
+      </div>
+
+      <div className="grid gap-5 md:grid-cols-2">
+        {publicAnnouncements
+          .slice(
+            0,
+            showAllAnnouncements ? publicAnnouncements.length : 2
+          )
+          .map((item) => (
+            <article
+              key={item.id}
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+            >
+              {item.media_url && item.media_type === "image" && (
+                <a
+  href={item.media_url}
+  target="_blank"
+  rel="noopener noreferrer"
+  className="block cursor-zoom-in"
+>
+  <img
+    src={item.media_url}
+    alt={item.title}
+    className="max-h-80 w-full object-cover"
+  />
+</a>
+              )}
+
+              {item.media_url && item.media_type === "video" && (
+                <video
+                  src={item.media_url}
+                  controls
+                  className="max-h-80 w-full bg-black"
+                />
+              )}
+
+              <div className="p-5">
+                <h3 className="text-lg font-bold text-slate-800 hover:text-green-700 transition-colors">
+                  {item.title}
+                </h3>
+
+               {item.content && (
+  <div className="mt-3">
+    <p className="whitespace-pre-wrap text-sm leading-7 text-slate-600 hover:text-green-700 transition-colors">
+      {item.content.length > 180 &&
+      !expandedAnnouncementIds.includes(item.id)
+        ? `${item.content.slice(0, 180)}...`
+        : item.content}
+    </p>
+
+    {item.content.length > 180 && (
+      <button
+        type="button"
+        onClick={() =>
+          setExpandedAnnouncementIds((current) =>
+            current.includes(item.id)
+              ? current.filter((id) => id !== item.id)
+              : [...current, item.id]
+          )
+        }
+        className="mt-2 text-sm font-bold text-green-700"
+      >
+        {expandedAnnouncementIds.includes(item.id)
+          ? "عرض أقل"
+          : "تعرّف على المزيد"}
+      </button>
+    )}
+  </div>
+)}
+
+                {item.external_url && (
+                  <a
+                    href={item.external_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 inline-block rounded-xl bg-green-700 px-5 py-2 text-sm font-bold text-white hover:bg-green-800"
+                  >
+                    عرض التفاصيل
+                  </a>
+                )}
               </div>
-            </section>
+            </article>
+          ))}
+      </div>
+
+      {publicAnnouncements.length > 2 && (
+        <div className="mt-8 text-center">
+          <button
+            type="button"
+            onClick={() =>
+              setShowAllAnnouncements(!showAllAnnouncements)
+            }
+            className="rounded-xl border border-green-700 px-6 py-3 text-sm font-bold text-green-700 hover:bg-green-50"
+          >
+            {showAllAnnouncements
+              ? "عرض أقل"
+              : "عرض جميع الإعلانات"}
+          </button>
+        </div>
+      )}
+
+    </div>
+  </section>
+)}
 
             <section
               id="services"
