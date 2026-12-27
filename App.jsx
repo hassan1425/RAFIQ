@@ -20,6 +20,7 @@ const iconMap = {
   phone: "📞",
   globe: "🌐",
   link: "🔗",
+  masseg: "💬",
 
   maleChef: "👨‍🍳",
   tailor: "🧵",
@@ -139,6 +140,7 @@ const iconMap = {
   event: "🎉",
   star: "⭐",
   favorite: "❤️",
+  Shopping: "🛒",
 }
 
 const colorMap = {
@@ -381,8 +383,379 @@ function AnalyticsTopList({ title, items, emptyText }) {
   )
 }
 
+function buildSectionOptions(allSections, parentId = null, depth = 0) {
+  return allSections
+    .filter((section) => (section.parent_id || null) === parentId)
+    .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+    .flatMap((section) => [
+      { ...section, depth },
+      ...buildSectionOptions(allSections, section.id, depth + 1),
+    ])
+}
+
+function getSectionPath(allSections, sectionId) {
+  const path = []
+  let current = allSections.find((section) => section.id === sectionId)
+  while (current) {
+    path.unshift(current.name)
+    current = allSections.find((section) => section.id === current.parent_id)
+  }
+  return path.join(" / ")
+}
+
+async function uploadRafiqImage(file, folder) {
+  if (!file) return null
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"]
+  if (!allowedTypes.includes(file.type)) {
+    throw new Error("الصيغ المدعومة هي JPG وPNG وWebP وGIF فقط.")
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error("حجم الصورة يجب ألا يتجاوز 5 ميجابايت.")
+  }
+
+  const mimeExtensions = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+  }
+  const namedExtension = file.name.includes(".")
+    ? file.name.split(".").pop()
+    : mimeExtensions[file.type]
+  const extension = (namedExtension || mimeExtensions[file.type] || "jpg")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "") || "jpg"
+  const filePath = `${folder}/${Date.now()}-${makeId()}.${extension}`
+  const { error } = await supabase.storage
+    .from("rafiq-images")
+    .upload(filePath, file, {
+      cacheControl: "3600",
+      upsert: false,
+      contentType: file.type,
+    })
+
+  if (error) throw error
+
+  const { data } = supabase.storage
+    .from("rafiq-images")
+    .getPublicUrl(filePath)
+
+  return data.publicUrl
+}
+
+const appointmentInputClass =
+  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+
+function AppointmentBookingPage({ onBack }) {
+  const [settings, setSettings] = useState(null)
+  const [slots, setSlots] = useState([])
+  const [selectedSlot, setSelectedSlot] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState("")
+  const [success, setSuccess] = useState(null)
+  const [form, setForm] = useState({
+    full_name: "", email: "", phone: "", university: "", topic: "", details: "",
+  })
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      setLoading(true)
+      const [settingsResult, slotsResult] = await Promise.all([
+        supabase.from("appointment_settings").select("*").eq("id", true).maybeSingle(),
+        supabase.rpc("get_available_appointment_slots"),
+      ])
+      if (!active) return
+      if (settingsResult.error || slotsResult.error) {
+        setError("تعذر تحميل المواعيد حاليًا. يرجى المحاولة لاحقًا.")
+      } else {
+        setSettings(settingsResult.data)
+        setSlots(settingsResult.data?.is_enabled ? (slotsResult.data || []) : [])
+      }
+      setLoading(false)
+    }
+    load()
+    return () => { active = false }
+  }, [])
+
+  function updateField(event) {
+    setForm((current) => ({ ...current, [event.target.name]: event.target.value }))
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    setError("")
+    if (!selectedSlot) return setError("يرجى اختيار موعد متاح.")
+    setSending(true)
+    try {
+      const { data, error: bookingError } = await supabase.rpc("book_appointment", {
+        p_slot_id: selectedSlot,
+        p_full_name: form.full_name.trim(),
+        p_email: form.email.trim(),
+        p_phone: form.phone.trim() || null,
+        p_university: form.university.trim() || null,
+        p_topic: form.topic.trim(),
+        p_details: form.details.trim(),
+      })
+      if (bookingError) throw bookingError
+      const booking = data?.appointment || data
+      if (!booking?.reference_code) throw new Error("لم يصل رقم الطلب من الخادم.")
+      let emailWarning = ""
+      const { error: emailError } = await supabase.functions.invoke("send-appointment-emails", {
+        body: { reference_code: booking.reference_code },
+      })
+      if (emailError) {
+        console.error("Appointment email error:", emailError)
+        emailWarning = " تم تسجيل طلبك، لكن تعذر إرسال إشعار البريد حاليًا."
+      }
+      setSuccess({ reference_code: booking.reference_code, emailWarning })
+      setSlots((current) => current.filter((slot) => slot.id !== selectedSlot))
+      setSelectedSlot("")
+      setForm({ full_name: "", email: "", phone: "", university: "", topic: "", details: "" })
+    } catch (err) {
+      console.error("Appointment booking error:", err)
+      setError(err.message || "تعذر إرسال الطلب. يرجى المحاولة مرة أخرى.")
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const dateText = (value) => new Date(value).toLocaleString("ar-JO", {
+    dateStyle: "full", timeStyle: "short", timeZone: "Asia/Amman",
+  })
+
+  return (
+    <div dir="rtl" className="min-h-screen bg-[#f7faf7] px-4 py-8 text-slate-800 sm:py-12">
+      <div className="mx-auto max-w-3xl">
+        <button onClick={onBack} className="mb-6 text-sm font-bold text-green-700 hover:text-green-900">← العودة إلى رفيق</button>
+        <div className="rounded-3xl border border-green-100 bg-white p-6 shadow-sm sm:p-9">
+          <div className="mb-7 text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">🎥</div>
+            <h1 className="mt-4 text-2xl font-black text-slate-900">طلب التواصل المرئي</h1>
+            <p className="mt-3 text-sm leading-7 text-slate-500">اختر أحد المواعيد المتاحة وأرسل طلبك. ستصلك رسالة باستلام الطلب على بريدك الإلكتروني.</p>
+          </div>
+          {success ? (
+            <div className="rounded-2xl border border-green-200 bg-green-50 p-6 text-center">
+              <div className="text-3xl">✓</div>
+              <h2 className="mt-3 text-xl font-black text-green-800">تم تسجيل طلبك بنجاح</h2>
+              <p className="mt-2 text-sm text-slate-700">رقم الطلب المرجعي:</p>
+              <p className="mt-2 select-all text-2xl font-black tracking-wider text-green-800">{success.reference_code}</p>
+              <p className="mt-3 text-sm leading-7 text-slate-600">احتفظ بالرقم لمتابعة طلبك. {success.emailWarning}</p>
+              <button onClick={() => setSuccess(null)} className="mt-5 rounded-xl bg-green-700 px-5 py-3 text-sm font-bold text-white">إرسال طلب آخر</button>
+            </div>
+          ) : loading ? (
+            <p className="py-10 text-center text-slate-500">جارٍ تحميل المواعيد...</p>
+          ) : error && !settings ? (
+            <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>
+          ) : !settings?.is_enabled ? (
+            <div className="rounded-2xl bg-slate-50 p-6 text-center text-slate-600">خدمة التواصل المرئي غير متاحة حاليًا. يرجى المحاولة لاحقًا.</div>
+          ) : slots.length === 0 ? (
+            <div className="rounded-2xl bg-slate-50 p-6 text-center text-slate-600">لا توجد مواعيد متاحة للحجز حاليًا. يرجى زيارة الصفحة لاحقًا.</div>
+          ) : (
+            <form onSubmit={submit} className="space-y-5">
+              <div>
+                <label className="mb-2 block text-sm font-bold">الموعد المتاح *</label>
+                <select required value={selectedSlot} onChange={(e) => setSelectedSlot(e.target.value)} className={appointmentInputClass}>
+                  <option value="">اختر الموعد</option>
+                  {slots.map((slot) => <option key={slot.id} value={slot.id}>{dateText(slot.starts_at)} — {new Date(slot.ends_at).toLocaleTimeString("ar-JO", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Amman" })}</option>)}
+                </select>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div><label className="mb-2 block text-sm font-bold">الاسم الكامل *</label><input required name="full_name" value={form.full_name} onChange={updateField} className={appointmentInputClass} maxLength={120} /></div>
+                <div><label className="mb-2 block text-sm font-bold">البريد الإلكتروني *</label><input required type="email" name="email" value={form.email} onChange={updateField} className={appointmentInputClass} dir="ltr" maxLength={254} /></div>
+                <div><label className="mb-2 block text-sm font-bold">رقم الهاتف (اختياري)</label><input name="phone" value={form.phone} onChange={updateField} className={appointmentInputClass} dir="ltr" maxLength={30} /></div>
+                <div><label className="mb-2 block text-sm font-bold">الجامعة (اختياري)</label><input name="university" value={form.university} onChange={updateField} className={appointmentInputClass} maxLength={160} /></div>
+              </div>
+              <div><label className="mb-2 block text-sm font-bold">موضوع التواصل *</label><input required name="topic" value={form.topic} onChange={updateField} className={appointmentInputClass} maxLength={180} /></div>
+              <div><label className="mb-2 block text-sm font-bold">شرح مختصر للطلب *</label><textarea required name="details" value={form.details} onChange={updateField} rows={4} className={appointmentInputClass} maxLength={3000} /></div>
+              {error && <p className="rounded-xl bg-red-50 p-3 text-sm leading-6 text-red-700">{error}</p>}
+              <button disabled={sending} className="w-full rounded-xl bg-green-700 px-5 py-4 text-sm font-bold text-white hover:bg-green-800 disabled:opacity-50">{sending ? "جارٍ إرسال الطلب..." : "إرسال طلب التواصل"}</button>
+              <p className="text-xs leading-6 text-slate-400">إرسال الطلب لا يعني تأكيد الموعد؛ سيقوم المسؤول بمراجعة الطلب والتواصل معك.</p>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AppointmentAdminPanel() {
+  const [settings, setSettings] = useState({ id: true, is_enabled: false, min_days_ahead: 2, max_days_ahead: 60, default_capacity: 1 })
+  const [slots, setSlots] = useState([])
+  const [requests, setRequests] = useState([])
+  const [form, setForm] = useState({ starts_at: "", ends_at: "", capacity: 1, is_published: true })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState("")
+  const [error, setError] = useState("")
+
+  async function load() {
+  setLoading(true)
+  setError("")
+
+  const [settingsResult, slotsResult, requestsResult] = await Promise.all([
+    supabase
+      .from("appointment_settings")
+      .select("*")
+      .eq("id", true)
+      .maybeSingle(),
+
+    supabase
+      .from("appointment_slots")
+      .select("*")
+      .order("starts_at", { ascending: false })
+      .limit(100),
+
+    supabase
+      .from("appointments")
+      .select("*, appointment_slots(starts_at,ends_at)")
+      .order("created_at", { ascending: false })
+      .limit(100),
+  ])
+
+  const errors = []
+
+  if (settingsResult.error) {
+    errors.push(`الإعدادات: ${settingsResult.error.message}`)
+  }
+
+  if (slotsResult.error) {
+    errors.push(`المواعيد: ${slotsResult.error.message}`)
+  }
+
+  if (requestsResult.error) {
+    errors.push(`الحجوزات: ${requestsResult.error.message}`)
+  }
+
+  if (errors.length > 0) {
+    setError(errors.join(" | "))
+  } else {
+    if (settingsResult.data) {
+      setSettings(settingsResult.data)
+    }
+
+    setSlots(slotsResult.data || [])
+    setRequests(requestsResult.data || [])
+  }
+
+  setLoading(false)
+}
+
+useEffect(() => {
+  load()
+}, [])
+  async function saveSettings(event) {
+    event.preventDefault(); setSaving(true); setMessage(""); setError("")
+    const { error: saveError } = await supabase.from("appointment_settings").upsert({
+      id: true, is_enabled: settings.is_enabled,
+      min_days_ahead: Number(settings.min_days_ahead),
+      max_days_ahead: Number(settings.max_days_ahead),
+      default_capacity: Number(settings.default_capacity), updated_at: new Date().toISOString(),
+    }, { onConflict: "id" })
+    if (saveError) setError(saveError.message)
+    else setMessage("تم حفظ إعدادات الخدمة.")
+    setSaving(false)
+  }
+
+  async function addSlot(event) {
+    event.preventDefault(); setSaving(true); setMessage(""); setError("")
+    const starts = new Date(form.starts_at)
+    const ends = new Date(form.ends_at)
+    if (!form.starts_at || !form.ends_at || ends <= starts) {
+      setError("تأكد من إدخال تاريخ ووقت صحيحين، وأن وقت النهاية بعد البداية."); setSaving(false); return
+    }
+    const { error: insertError } = await supabase.from("appointment_slots").insert({
+      starts_at: starts.toISOString(), ends_at: ends.toISOString(),
+      capacity: Math.max(1, Number(form.capacity) || 1), is_published: form.is_published,
+    })
+    if (insertError) setError(insertError.message)
+    else { setMessage("تمت إضافة الموعد."); setForm({ starts_at: "", ends_at: "", capacity: settings.default_capacity || 1, is_published: true }); await load() }
+    setSaving(false)
+  }
+
+  async function toggleSlot(slot) {
+    const { error: updateError } = await supabase.from("appointment_slots").update({ is_published: !slot.is_published }).eq("id", slot.id)
+    if (updateError) setError(updateError.message)
+    else await load()
+  }
+
+  const fmt = (value) => new Date(value).toLocaleString("ar-JO", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Amman" })
+  const field = "w-full rounded-xl border border-white/70 bg-white px-4 py-3 text-sm text-slate-800 outline-none focus:border-green-700"
+
+  if (loading) return <div className="rounded-2xl bg-white p-10 text-center text-slate-500">جارٍ تحميل إعدادات المواعيد...</div>
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-green-100 bg-green-50 p-5 sm:p-7">
+        <h2 className="text-xl font-black text-green-900">إعدادات خدمة التواصل المرئي</h2>
+        <p className="mt-2 text-sm leading-7 text-green-900/70">تحكم في إتاحة الخدمة وسياسة الحجز. لا تظهر المواعيد للطلاب إلا بعد نشرها.</p>
+        <form onSubmit={saveSettings} className="mt-5 grid gap-4 sm:grid-cols-2">
+          <label className="flex items-center gap-3 rounded-xl bg-white p-4 text-sm font-bold"><input type="checkbox" checked={!!settings.is_enabled} onChange={(e) => setSettings((s) => ({ ...s, is_enabled: e.target.checked }))} className="h-5 w-5 accent-green-700" /> تفعيل استقبال الطلبات</label>
+          <div><label className="mb-2 block text-sm font-bold text-green-950">أقل مدة قبل الموعد (بالأيام)</label><input type="number" min="0" max="365" value={settings.min_days_ahead} onChange={(e) => setSettings((s) => ({ ...s, min_days_ahead: e.target.value }))} className={field} /></div>
+          <div><label className="mb-2 block text-sm font-bold text-green-950">أقصى مدة للحجز المسبق (بالأيام)</label><input type="number" min="1" max="730" value={settings.max_days_ahead} onChange={(e) => setSettings((s) => ({ ...s, max_days_ahead: e.target.value }))} className={field} /></div>
+          <div><label className="mb-2 block text-sm font-bold text-green-950">السعة الافتراضية لكل موعد</label><input type="number" min="1" max="50" value={settings.default_capacity} onChange={(e) => setSettings((s) => ({ ...s, default_capacity: e.target.value }))} className={field} /></div>
+          <div className="sm:col-span-2"><button disabled={saving} className="rounded-xl bg-green-800 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">حفظ الإعدادات</button></div>
+        </form>
+      </section>
+      <section className="rounded-2xl border border-green-100 bg-white p-5 shadow-sm sm:p-7">
+        <h2 className="text-xl font-black text-slate-900">إضافة موعد جديد</h2>
+        <form onSubmit={addSlot} className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div><label className="mb-2 block text-sm font-bold">بداية الموعد</label><input required type="datetime-local" value={form.starts_at} onChange={(e) => setForm((s) => ({ ...s, starts_at: e.target.value }))} className={appointmentInputClass} /></div>
+          <div><label className="mb-2 block text-sm font-bold">نهاية الموعد</label><input required type="datetime-local" value={form.ends_at} onChange={(e) => setForm((s) => ({ ...s, ends_at: e.target.value }))} className={appointmentInputClass} /></div>
+          <div><label className="mb-2 block text-sm font-bold">عدد الحجوزات المسموح بها</label><input required type="number" min="1" max="50" value={form.capacity} onChange={(e) => setForm((s) => ({ ...s, capacity: e.target.value }))} className={appointmentInputClass} /></div>
+          <label className="flex items-center gap-3 rounded-xl bg-green-50 p-4 text-sm font-bold"><input type="checkbox" checked={form.is_published} onChange={(e) => setForm((s) => ({ ...s, is_published: e.target.checked }))} className="h-5 w-5 accent-green-700" /> نشر الموعد للطلاب مباشرة</label>
+          <div className="sm:col-span-2"><button disabled={saving} className="rounded-xl bg-green-700 px-6 py-3 text-sm font-bold text-white disabled:opacity-50">إضافة الموعد</button></div>
+        </form>
+      </section>
+      {(message || error) && <p className={`rounded-xl p-4 text-sm ${error ? "bg-red-50 text-red-700" : "bg-green-50 text-green-800"}`}>{error || message}</p>}
+      <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+        <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-black text-slate-900">المواعيد المنشأة</h2><button onClick={load} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold">تحديث</button></div>
+        {slots.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">لم تتم إضافة مواعيد بعد.</p> : <div className="mt-4 space-y-3">{slots.map((slot) => <div key={slot.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4"><div><p className="font-bold text-slate-800">{fmt(slot.starts_at)} إلى {new Date(slot.ends_at).toLocaleTimeString("ar-JO", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Amman" })}</p><p className="mt-1 text-xs text-slate-500">السعة: {slot.capacity} · {slot.is_published ? "منشور" : "غير منشور"}</p></div><button onClick={() => toggleSlot(slot)} className={`rounded-lg px-4 py-2 text-sm font-bold ${slot.is_published ? "bg-amber-50 text-amber-800" : "bg-green-50 text-green-800"}`}>{slot.is_published ? "إيقاف النشر" : "نشر الموعد"}</button></div>)}</div>}
+      </section>
+      <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+        <h2 className="text-xl font-black text-slate-900">طلبات الطلاب المستلمة</h2>
+        {requests.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">لا توجد طلبات مسجلة حتى الآن.</p> : <div className="mt-4 space-y-3">{requests.map((request) => <article key={request.id} className="rounded-xl border border-slate-100 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-black text-slate-900">{request.full_name}</p><p className="mt-1 text-xs text-slate-500">{request.reference_code} · {request.email}</p></div><span className="rounded-lg bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">طلب مستلم</span></div><p className="mt-3 text-sm font-bold text-slate-700">{request.topic}</p><p className="mt-1 whitespace-pre-wrap text-sm leading-7 text-slate-600">{request.details}</p><p className="mt-2 text-xs text-slate-500">الموعد: {request.appointment_slots?.starts_at ? fmt(request.appointment_slots.starts_at) : "غير متاح"} · الجامعة: {request.university || "غير محددة"} · الهاتف: {request.phone || "غير مذكور"}</p></article>)}</div>}
+      </section>
+    </div>
+  )
+}
+
+
 function App() {
   const [currentPath, setCurrentPath] = useState(window.location.pathname)
+  const [installPrompt, setInstallPrompt] = useState(null)
+  const [isAppInstalled, setIsAppInstalled] = useState(false)
+  const [installDismissed, setInstallDismissed] = useState(false)
+  const [installingApp, setInstallingApp] = useState(false)
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true
+    const alreadyInstalled = localStorage.getItem("rafiq_app_installed") === "true"
+
+    if (standalone || alreadyInstalled) setIsAppInstalled(true)
+
+    const handleBeforeInstallPrompt = (event) => {
+      event.preventDefault()
+      setInstallPrompt(event)
+    }
+
+    const handleAppInstalled = () => {
+      localStorage.setItem("rafiq_app_installed", "true")
+      setIsAppInstalled(true)
+      setInstallPrompt(null)
+      setInstallDismissed(false)
+    }
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt)
+    window.addEventListener("appinstalled", handleAppInstalled)
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt)
+      window.removeEventListener("appinstalled", handleAppInstalled)
+    }
+  }, [])
 
   const [activeSection, setActiveSection] = useState("home")
   const [sections, setSections] = useState([])
@@ -391,6 +764,8 @@ function App() {
 
   const [selectedSection, setSelectedSection] = useState(null)
   const [selectedCard, setSelectedCard] = useState(null)
+  const [sectionTrail, setSectionTrail] = useState([])
+  const [publicSubsections, setPublicSubsections] = useState([])
   const [publicCards, setPublicCards] = useState([])
   const [cardsLoading, setCardsLoading] = useState(false)
   const [cardsError, setCardsError] = useState("")
@@ -436,6 +811,8 @@ const [chatError, setChatError] = useState("")
   const [activeTab, setActiveTab] = useState("sections")
   const [sectionForm, setSectionForm] = useState(null)
   const [cardForm, setCardForm] = useState(null)
+  const [sectionImageFile, setSectionImageFile] = useState(null)
+  const [cardImageFile, setCardImageFile] = useState(null)
   const [sourceForm, setSourceForm] = useState(null)
   const [saving, setSaving] = useState(false)
 
@@ -454,12 +831,66 @@ const [announcementLoading, setAnnouncementLoading] = useState(false)
 const [announcementSaving, setAnnouncementSaving] = useState(false)
 const [editingAnnouncementId, setEditingAnnouncementId] = useState(null)
 const [announcementFile, setAnnouncementFile] = useState(null)
+
+// شريط الإعلانات النصّي المتحرك
+const [tickerAnnouncements, setTickerAnnouncements] = useState([])
+const [publicTickerAnnouncements, setPublicTickerAnnouncements] = useState([])
+const [tickerForm, setTickerForm] = useState({ content: "", is_active: true, sort_order: 0 })
+const [tickerLoading, setTickerLoading] = useState(false)
+const [tickerSaving, setTickerSaving] = useState(false)
+const [editingTickerId, setEditingTickerId] = useState(null)
+const [tickerMessage, setTickerMessage] = useState("")
+
+const [notificationTitle, setNotificationTitle] = useState("")
+const [notificationBody, setNotificationBody] = useState("")
+const [notificationUrl, setNotificationUrl] = useState("/")
+const [notificationSending, setNotificationSending] = useState(false)
+const [notificationMessage, setNotificationMessage] = useState("")
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [analyticsError, setAnalyticsError] = useState("")
   const [analyticsRange, setAnalyticsRange] = useState("day")
   const analyticsRequest = useRef(0)
   const pageViewTracked = useRef(false)
+  const returnToSectionsRef = useRef(false)
 
+  const sendPushNotification = async () => {
+  if (!notificationTitle.trim() || !notificationBody.trim()) {
+    setNotificationMessage("يرجى إدخال عنوان الإشعار ونصه.")
+    return
+  }
+
+  setNotificationSending(true)
+  setNotificationMessage("")
+
+  try {
+    const { data, error } = await supabase.functions.invoke("send-notification", {
+      body: {
+        title: notificationTitle.trim(),
+        body: notificationBody.trim(),
+        url: notificationUrl.trim() || "/",
+      },
+    })
+
+    if (error) throw error
+
+    if (data?.sent > 0) {
+      setNotificationMessage(
+        `تم إرسال الإشعار إلى ${data.sent} جهاز. والأجهزة التي تعذر إرسال الإشعار إليها: ${data.failed || 0}.`
+      )
+      setNotificationTitle("")
+      setNotificationBody("")
+    } else if (data?.message === "No subscribers") {
+      setNotificationMessage("لا توجد أجهزة مفعّلة للإشعارات حاليًا.")
+    } else {
+      setNotificationMessage("لم ينجح الإرسال لأي جهاز.")
+    }
+  } catch (error) {
+    console.error("Send notification error:", error)
+    setNotificationMessage(error.message || "حدث خطأ أثناء إرسال الإشعار.")
+  } finally {
+    setNotificationSending(false)
+  }
+}
   const isAdminRoute =
     currentPath.replace(/\/+$/, "") === "/admin"
 
@@ -468,6 +899,8 @@ const [announcementFile, setAnnouncementFile] = useState(null)
       setCurrentPath(window.location.pathname)
       setSelectedSection(null)
       setSelectedCard(null)
+      setSectionTrail([])
+      setPublicSubsections([])
     }
 
     window.addEventListener("popstate", handlePopState)
@@ -482,18 +915,50 @@ const [announcementFile, setAnnouncementFile] = useState(null)
     setCurrentPath(path)
     setSelectedSection(null)
     setSelectedCard(null)
+    setSectionTrail([])
+    setPublicSubsections([])
     window.scrollTo(0, 0)
+  }
+
+  async function installRafiqApp() {
+    if (!installPrompt || installingApp) return
+
+    setInstallingApp(true)
+    try {
+      installPrompt.prompt()
+      const choice = await installPrompt.userChoice
+      if (choice?.outcome === "dismissed") {
+        // إخفاء الزر لهذه الزيارة فقط؛ يظهر مجددًا عند زيارة الموقع لاحقًا.
+        setInstallDismissed(true)
+      }
+      setInstallPrompt(null)
+    } catch (error) {
+      console.error("RAFIQ app installation error:", error)
+    } finally {
+      setInstallingApp(false)
+    }
+  }
+
+  function dismissInstallButton() {
+    setInstallDismissed(true)
   }
 
   function goHome() {
     setSelectedSection(null)
     setSelectedCard(null)
+    setSectionTrail([])
+    setPublicSubsections([])
     setActiveSection("home")
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   function openSection(section) {
     if (!session) trackEvent("section_view", { section_id: section.id })
+    if (selectedSection) {
+      setSectionTrail((current) => [...current, selectedSection])
+    } else {
+      setSectionTrail([])
+    }
     setSelectedSection(section)
     setSelectedCard(null)
     window.scrollTo({ top: 0, behavior: "smooth" })
@@ -513,13 +978,31 @@ const [announcementFile, setAnnouncementFile] = useState(null)
   function goBackFromDetails() {
     if (selectedCard) {
       setSelectedCard(null)
+    } else if (sectionTrail.length > 0) {
+      const previousSection = sectionTrail[sectionTrail.length - 1]
+      setSelectedSection(previousSection)
+      setSectionTrail((current) => current.slice(0, -1))
     } else {
       setSelectedSection(null)
       setPublicCards([])
+      setPublicSubsections([])
+      // عند الخروج من القسم العام، نرجع إلى موضع قائمة الأقسام في الصفحة الرئيسية.
+      returnToSectionsRef.current = true
+      return
     }
 
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
+
+  useEffect(() => {
+    if (!selectedSection && returnToSectionsRef.current) {
+      returnToSectionsRef.current = false
+      document.getElementById("services")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      })
+    }
+  }, [selectedSection])
 
   useEffect(() => {
     let mounted = true
@@ -556,6 +1039,7 @@ const [announcementFile, setAnnouncementFile] = useState(null)
   }, [])
   useEffect(() => {
   loadPublicAnnouncements()
+  loadPublicTickerAnnouncements()
 }, [])
 
   useEffect(() => {
@@ -604,6 +1088,7 @@ const [announcementFile, setAnnouncementFile] = useState(null)
         .from("sections")
         .select("*")
         .eq("is_published", true)
+        .is("parent_id", null)
         .order("sort_order", { ascending: true })
 
       if (!mounted) return
@@ -635,21 +1120,31 @@ const [announcementFile, setAnnouncementFile] = useState(null)
       setCardsLoading(true)
       setCardsError("")
       setPublicCards([])
+      setPublicSubsections([])
 
-      const { data, error } = await supabase
-        .from("service_cards")
-        .select("*")
-        .eq("section_id", selectedSection.id)
-        .eq("is_published", true)
-        .order("sort_order", { ascending: true })
+      const [cardsResult, sectionsResult] = await Promise.all([
+        supabase
+          .from("service_cards")
+          .select("*")
+          .eq("section_id", selectedSection.id)
+          .eq("is_published", true)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("sections")
+          .select("*")
+          .eq("parent_id", selectedSection.id)
+          .eq("is_published", true)
+          .order("sort_order", { ascending: true }),
+      ])
 
       if (!mounted) return
 
-      if (error) {
-        console.error("Public cards error:", error)
-        setCardsError("تعذر تحميل الخدمات التابعة لهذا القسم.")
+      if (cardsResult.error || sectionsResult.error) {
+        console.error("Public section content error:", cardsResult.error || sectionsResult.error)
+        setCardsError("تعذر تحميل محتويات هذا القسم.")
       } else {
-        setPublicCards(data || [])
+        setPublicCards(cardsResult.data || [])
+        setPublicSubsections(sectionsResult.data || [])
       }
 
       setCardsLoading(false)
@@ -878,7 +1373,7 @@ const [announcementFile, setAnnouncementFile] = useState(null)
     navigate("/")
   }
 
-  function newSection() {
+  function newSection(parentId = null) {
     setSectionForm({
       id: null,
       name: "",
@@ -886,13 +1381,33 @@ const [announcementFile, setAnnouncementFile] = useState(null)
       description: "",
       icon: "landmark",
       color: "green",
+      parent_id: parentId || null,
+      image_url: null,
       sort_order: adminSections.length + 1,
       is_published: true,
     })
+    setSectionImageFile(null)
   }
 
   function editSection(section) {
-    setSectionForm({ ...section })
+    setSectionForm({ ...section, parent_id: section.parent_id || null })
+    setSectionImageFile(null)
+  }
+
+  function getSectionDescendantIds(sectionId) {
+    const descendants = new Set()
+    const visit = (parentId) => {
+      adminSections
+        .filter((item) => item.parent_id === parentId)
+        .forEach((child) => {
+          if (!descendants.has(child.id)) {
+            descendants.add(child.id)
+            visit(child.id)
+          }
+        })
+    }
+    visit(sectionId)
+    return descendants
   }
 
   async function saveSection(event) {
@@ -903,39 +1418,52 @@ const [announcementFile, setAnnouncementFile] = useState(null)
     setAdminError("")
     setSuccessMessage("")
 
-    const payload = {
-      name: sectionForm.name.trim(),
-      slug: sectionForm.slug.trim(),
-      description: sectionForm.description || "",
-      icon: sectionForm.icon || "info",
-      color: sectionForm.color || "green",
-      sort_order: Number(sectionForm.sort_order) || 0,
-      is_published: Boolean(sectionForm.is_published),
-    }
+    try {
+      const payload = {
+        name: sectionForm.name.trim(),
+        slug: sectionForm.slug.trim(),
+        description: sectionForm.description || "",
+        icon: sectionForm.icon || "info",
+        color: sectionForm.color || "green",
+        parent_id: sectionForm.parent_id || null,
+        image_url: sectionForm.image_url || null,
+        sort_order: Number(sectionForm.sort_order) || 0,
+        is_published: Boolean(sectionForm.is_published),
+      }
 
-    if (!payload.name || !payload.slug) {
-      setAdminError("يرجى إدخال اسم القسم والمعرّف المختصر.")
-      setSaving(false)
-      return
-    }
+      if (!payload.name || !payload.slug) {
+        throw new Error("يرجى إدخال اسم القسم والمعرّف المختصر.")
+      }
+      if (sectionForm.id && payload.parent_id === sectionForm.id) {
+        throw new Error("لا يمكن جعل القسم أبًا لنفسه.")
+      }
+      if (sectionForm.id && getSectionDescendantIds(sectionForm.id).has(payload.parent_id)) {
+        throw new Error("لا يمكن نقل القسم إلى أحد أقسامه الفرعية.")
+      }
 
-    const result = sectionForm.id
-      ? await supabase
-          .from("sections")
-          .update(payload)
-          .eq("id", sectionForm.id)
-      : await supabase.from("sections").insert(payload)
+      if (sectionImageFile) {
+        payload.image_url = await uploadRafiqImage(sectionImageFile, "sections")
+      }
 
-    if (result.error) {
-      console.error(result.error)
-      setAdminError("تعذر حفظ القسم. تحقق من البيانات والصلاحيات.")
-    } else {
+      const result = sectionForm.id
+        ? await supabase
+            .from("sections")
+            .update(payload)
+            .eq("id", sectionForm.id)
+        : await supabase.from("sections").insert(payload)
+
+      if (result.error) throw result.error
+
       setSuccessMessage("تم حفظ القسم بنجاح.")
       setSectionForm(null)
+      setSectionImageFile(null)
       await loadAdminData()
+    } catch (error) {
+      console.error("Save section error:", error)
+      setAdminError(error.message || "تعذر حفظ القسم. تحقق من البيانات والصلاحيات.")
+    } finally {
+      setSaving(false)
     }
-
-    setSaving(false)
   }
 
   async function deleteSection(section) {
@@ -962,10 +1490,11 @@ const [announcementFile, setAnnouncementFile] = useState(null)
     }
   }
 
-  function newCard() {
+  function newCard(sectionId = null) {
+    const availableSections = buildSectionOptions(adminSections)
     setCardForm({
       id: null,
-      section_id: adminSections[0]?.id || "",
+      section_id: sectionId || availableSections[0]?.id || "",
       title: "",
       description: "",
       icon: "info",
@@ -973,10 +1502,12 @@ const [announcementFile, setAnnouncementFile] = useState(null)
       content_type: "text",
       content: "",
       source_url: "",
+      image_url: null,
       sort_order: cards.length + 1,
       is_published: true,
       verified_at: null,
     })
+    setCardImageFile(null)
   }
 
   function editCard(card) {
@@ -987,6 +1518,7 @@ const [announcementFile, setAnnouncementFile] = useState(null)
           ? card.content
           : JSON.stringify(card.content ?? "", null, 2),
     })
+    setCardImageFile(null)
   }
 
   async function saveCard(event) {
@@ -997,43 +1529,49 @@ const [announcementFile, setAnnouncementFile] = useState(null)
     setAdminError("")
     setSuccessMessage("")
 
-    const payload = {
-      section_id: cardForm.section_id,
-      title: cardForm.title.trim(),
-      description: cardForm.description || "",
-      icon: cardForm.icon || "info",
-      color: cardForm.color || "green",
-      content_type: cardForm.content_type || "text",
-      content: cardForm.content,
-      source_url: cardForm.source_url || null,
-      sort_order: Number(cardForm.sort_order) || 0,
-      is_published: Boolean(cardForm.is_published),
-      verified_at: cardForm.verified_at || null,
-    }
+    try {
+      const payload = {
+        section_id: cardForm.section_id,
+        title: cardForm.title.trim(),
+        description: cardForm.description || "",
+        icon: cardForm.icon || "info",
+        color: cardForm.color || "green",
+        content_type: cardForm.content_type || "text",
+        content: cardForm.content,
+        source_url: cardForm.source_url || null,
+        image_url: cardForm.image_url || null,
+        sort_order: Number(cardForm.sort_order) || 0,
+        is_published: Boolean(cardForm.is_published),
+        verified_at: cardForm.verified_at || null,
+      }
 
-    if (!payload.section_id || !payload.title) {
-      setAdminError("يرجى اختيار القسم وإدخال عنوان البطاقة.")
-      setSaving(false)
-      return
-    }
+      if (!payload.section_id || !payload.title) {
+        throw new Error("يرجى اختيار القسم وإدخال عنوان البطاقة.")
+      }
 
-    const result = cardForm.id
-      ? await supabase
-          .from("service_cards")
-          .update(payload)
-          .eq("id", cardForm.id)
-      : await supabase.from("service_cards").insert(payload)
+      if (cardImageFile) {
+        payload.image_url = await uploadRafiqImage(cardImageFile, "cards")
+      }
 
-    if (result.error) {
-      console.error(result.error)
-      setAdminError("تعذر حفظ البطاقة. تحقق من البيانات والصلاحيات.")
-    } else {
+      const result = cardForm.id
+        ? await supabase
+            .from("service_cards")
+            .update(payload)
+            .eq("id", cardForm.id)
+        : await supabase.from("service_cards").insert(payload)
+
+      if (result.error) throw result.error
+
       setSuccessMessage("تم حفظ البطاقة بنجاح.")
       setCardForm(null)
+      setCardImageFile(null)
       await loadAdminData()
+    } catch (error) {
+      console.error("Save card error:", error)
+      setAdminError(error.message || "تعذر حفظ البطاقة. تحقق من البيانات والصلاحيات.")
+    } finally {
+      setSaving(false)
     }
-
-    setSaving(false)
   }
 
   async function deleteCard(card) {
@@ -1355,6 +1893,119 @@ async function deleteAnnouncement(id) {
     alert("تعذر حذف الإعلان.")
   }
 }
+
+
+// تحميل إعلانات الشريط للزوار: الإعلانات المفعّلة فقط
+async function loadPublicTickerAnnouncements() {
+  const { data, error } = await supabase
+    .from("announcement_ticker")
+    .select("id, content, sort_order")
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true })
+
+  if (error) {
+    console.error("Load public ticker error:", error)
+    return
+  }
+
+  setPublicTickerAnnouncements(data || [])
+}
+
+// تحميل جميع إعلانات الشريط للمدير
+async function loadTickerAnnouncements() {
+  setTickerLoading(true)
+
+  const { data, error } = await supabase
+    .from("announcement_ticker")
+    .select("*")
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true })
+
+  if (error) {
+    console.error("Load ticker announcements error:", error)
+    setTickerMessage("تعذر تحميل إعلانات الشريط: " + error.message)
+  } else {
+    setTickerAnnouncements(data || [])
+  }
+
+  setTickerLoading(false)
+}
+
+function resetTickerForm() {
+  setTickerForm({ content: "", is_active: true, sort_order: tickerAnnouncements.length })
+  setEditingTickerId(null)
+}
+
+async function saveTickerAnnouncement(event) {
+  event?.preventDefault()
+  const content = tickerForm.content.trim()
+
+  if (!content) {
+    setTickerMessage("اكتب نص الإعلان أولاً.")
+    return
+  }
+
+  setTickerSaving(true)
+  setTickerMessage("")
+
+  const payload = {
+    content,
+    is_active: Boolean(tickerForm.is_active),
+    sort_order: Number(tickerForm.sort_order) || 0,
+    updated_at: new Date().toISOString(),
+  }
+
+  const result = editingTickerId
+    ? await supabase.from("announcement_ticker").update(payload).eq("id", editingTickerId)
+    : await supabase.from("announcement_ticker").insert(payload)
+
+  if (result.error) {
+    console.error("Save ticker announcement error:", result.error)
+    setTickerMessage("تعذر حفظ الإعلان: " + result.error.message)
+  } else {
+    setTickerMessage(editingTickerId ? "تم تحديث الإعلان بنجاح." : "تمت إضافة الإعلان بنجاح.")
+    resetTickerForm()
+    await Promise.all([loadTickerAnnouncements(), loadPublicTickerAnnouncements()])
+  }
+
+  setTickerSaving(false)
+}
+
+async function toggleTickerAnnouncement(item) {
+  const { error } = await supabase
+    .from("announcement_ticker")
+    .update({ is_active: !item.is_active, updated_at: new Date().toISOString() })
+    .eq("id", item.id)
+
+  if (error) {
+    console.error("Toggle ticker announcement error:", error)
+    setTickerMessage("تعذر تغيير حالة الإعلان: " + error.message)
+    return
+  }
+
+  setTickerMessage(item.is_active ? "تم إيقاف الإعلان." : "تم تفعيل الإعلان.")
+  await Promise.all([loadTickerAnnouncements(), loadPublicTickerAnnouncements()])
+}
+
+async function deleteTickerAnnouncement(id) {
+  if (!window.confirm("هل أنت متأكد من حذف هذا الإعلان النصّي؟")) return
+
+  const { error } = await supabase
+    .from("announcement_ticker")
+    .delete()
+    .eq("id", id)
+
+  if (error) {
+    console.error("Delete ticker announcement error:", error)
+    setTickerMessage("تعذر حذف الإعلان: " + error.message)
+    return
+  }
+
+  if (editingTickerId === id) resetTickerForm()
+  setTickerMessage("تم حذف الإعلان بنجاح.")
+  await Promise.all([loadTickerAnnouncements(), loadPublicTickerAnnouncements()])
+}
   async function sendChatMessage(event) {
   event?.preventDefault()
 
@@ -1493,6 +2144,10 @@ async function deleteAnnouncement(id) {
         </div>
       </div>
     )
+  }
+
+  if (currentPath.replace(/\/+$/, "") === "/appointments") {
+    return <AppointmentBookingPage onBack={() => navigate("/")} />
   }
 
   if (isAdminRoute && isAdmin) {
@@ -1636,6 +2291,48 @@ async function deleteAnnouncement(id) {
 >
   إدارة الإعلانات
 </button>
+<button
+  type="button"
+  onClick={() => {
+    setActiveTab("ticker")
+    setTickerMessage("")
+    loadTickerAnnouncements()
+    setSectionForm(null)
+    setCardForm(null)
+    setSourceForm(null)
+  }}
+  className={`${buttonClass} ${
+    activeTab === "ticker"
+      ? "bg-green-700 text-white"
+      : "border border-slate-200 bg-white text-slate-600"
+  }`}
+>
+  شريط الإعلانات
+</button>
+<button
+  type="button"
+  onClick={() => {
+    setActiveTab("notifications")
+    setSectionForm(null)
+    setCardForm(null)
+    setSourceForm(null)
+  }}
+  className="rounded-xl bg-green-700 px-5 py-3 text-sm font-bold text-white hover:bg-green-800"
+>
+  🔔 إرسال الإشعارات
+</button>
+<button
+  type="button"
+  onClick={() => {
+    setActiveTab("appointments")
+    setSectionForm(null)
+    setCardForm(null)
+    setSourceForm(null)
+  }}
+  className={`${buttonClass} ${activeTab === "appointments" ? "bg-green-700 text-white" : "border border-slate-200 bg-white text-slate-600"}`}
+>
+  🎥 مواعيد التواصل المرئي
+</button>
 
             <button
               onClick={loadAdminData}
@@ -1723,6 +2420,79 @@ async function deleteAnnouncement(id) {
                             }
                             placeholder="official_entities"
                           />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700">
+                          القسم الأب
+                          <select
+                            className={`${inputClass} mt-2`}
+                            value={sectionForm.parent_id || ""}
+                            onChange={(e) =>
+                              setSectionForm({
+                                ...sectionForm,
+                                parent_id: e.target.value || null,
+                              })
+                            }
+                          >
+                            <option value="">قسم رئيسي (بدون قسم أب)</option>
+                            {buildSectionOptions(adminSections)
+                              .filter((item) =>
+                                item.id !== sectionForm.id &&
+                                (!sectionForm.id ||
+                                  !getSectionDescendantIds(sectionForm.id).has(item.id))
+                              )
+                              .map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {"— ".repeat(item.depth)}{item.name}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          صورة القسم (اختياري)
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className={`${inputClass} mt-2`}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] || null
+                              if (file && file.size > 5 * 1024 * 1024) {
+                                setAdminError("حجم الصورة يجب ألا يتجاوز 5 ميجابايت.")
+                                e.target.value = ""
+                                return
+                              }
+                              setAdminError("")
+                              setSectionImageFile(file)
+                            }}
+                          />
+                          <span className="mt-1 block text-xs font-normal text-slate-500">
+                            JPG أو PNG أو WebP أو GIF، بحد أقصى 5 ميجابايت.
+                          </span>
+                          {sectionImageFile && (
+                            <span className="mt-2 block text-xs text-green-700">
+                              الصورة المختارة: {sectionImageFile.name}
+                            </span>
+                          )}
+                          {!sectionImageFile && sectionForm.image_url && (
+                            <img
+                              src={sectionForm.image_url}
+                              alt="صورة القسم الحالية"
+                              className="mt-3 h-28 w-40 rounded-xl object-cover"
+                            />
+                          )}
+                          {(sectionImageFile || sectionForm.image_url) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSectionImageFile(null)
+                                setSectionForm({ ...sectionForm, image_url: null })
+                              }}
+                              className="mt-2 block text-xs font-bold text-red-600"
+                            >
+                              إزالة الصورة
+                            </button>
+                          )}
                         </label>
 
                         <label className="text-sm font-bold text-slate-700 sm:col-span-2">
@@ -1816,7 +2586,10 @@ async function deleteAnnouncement(id) {
 
                         <button
                           type="button"
-                          onClick={() => setSectionForm(null)}
+                          onClick={() => {
+                            setSectionForm(null)
+                            setSectionImageFile(null)
+                          }}
                           className={`${buttonClass} border border-slate-200 bg-white text-slate-600`}
                         >
                           إلغاء
@@ -1826,15 +2599,24 @@ async function deleteAnnouncement(id) {
                   )}
 
                   <div className="space-y-3">
-                    {adminSections.map((section) => (
+                    {buildSectionOptions(adminSections).map((section) => (
                       <div
                         key={section.id}
                         className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-100 p-4"
+                        style={{ marginRight: `${section.depth * 22}px` }}
                       >
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-green-50 text-xl">
-                            {iconMap[section.icon] || "📌"}
-                          </span>
+                          {section.image_url ? (
+                            <img
+                              src={section.image_url}
+                              alt={section.name}
+                              className="h-12 w-12 shrink-0 rounded-xl object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-green-50 text-xl">
+                              {iconMap[section.icon] || "📌"}
+                            </span>
+                          )}
 
                           <div className="min-w-0">
                             <p className="font-bold text-slate-800">
@@ -1843,6 +2625,11 @@ async function deleteAnnouncement(id) {
 
                             <p className="mt-1 text-xs text-slate-400">
                               {section.slug} · الترتيب {section.sort_order}
+                            </p>
+                            <p className="mt-1 text-xs text-green-700">
+                              {section.parent_id
+                                ? `قسم فرعي داخل: ${getSectionPath(adminSections, section.parent_id)}`
+                                : "قسم رئيسي"}
                             </p>
 
                             <span
@@ -1857,7 +2644,22 @@ async function deleteAnnouncement(id) {
                           </div>
                         </div>
 
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={() => newSection(section.id)}
+                            className={`${buttonClass} bg-blue-50 text-blue-700 hover:bg-blue-100`}
+                          >
+                            + قسم فرعي
+                          </button>
+                          <button
+                            onClick={() => {
+                              newCard(section.id)
+                              setActiveTab("cards")
+                            }}
+                            className={`${buttonClass} bg-purple-50 text-purple-700 hover:bg-purple-100`}
+                          >
+                            + بطاقة
+                          </button>
                           <button
                             onClick={() => editSection(section)}
                             className={`${buttonClass} bg-green-50 text-green-700 hover:bg-green-100`}
@@ -1929,9 +2731,9 @@ async function deleteAnnouncement(id) {
                             }
                           >
                             <option value="">اختر القسم</option>
-                            {adminSections.map((section) => (
+                            {buildSectionOptions(adminSections).map((section) => (
                               <option key={section.id} value={section.id}>
-                                {section.name}
+                                {"— ".repeat(section.depth)}{section.name}
                               </option>
                             ))}
                           </select>
@@ -1985,6 +2787,52 @@ async function deleteAnnouncement(id) {
                               })
                             }
                           />
+                        </label>
+
+                        <label className="text-sm font-bold text-slate-700 sm:col-span-2">
+                          صورة البطاقة (اختياري)
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className={`${inputClass} mt-2`}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] || null
+                              if (file && file.size > 5 * 1024 * 1024) {
+                                setAdminError("حجم الصورة يجب ألا يتجاوز 5 ميجابايت.")
+                                e.target.value = ""
+                                return
+                              }
+                              setAdminError("")
+                              setCardImageFile(file)
+                            }}
+                          />
+                          <span className="mt-1 block text-xs font-normal text-slate-500">
+                            JPG أو PNG أو WebP أو GIF، بحد أقصى 5 ميجابايت.
+                          </span>
+                          {cardImageFile && (
+                            <span className="mt-2 block text-xs text-green-700">
+                              الصورة المختارة: {cardImageFile.name}
+                            </span>
+                          )}
+                          {!cardImageFile && cardForm.image_url && (
+                            <img
+                              src={cardForm.image_url}
+                              alt="صورة البطاقة الحالية"
+                              className="mt-3 h-28 w-40 rounded-xl object-cover"
+                            />
+                          )}
+                          {(cardImageFile || cardForm.image_url) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCardImageFile(null)
+                                setCardForm({ ...cardForm, image_url: null })
+                              }}
+                              className="mt-2 block text-xs font-bold text-red-600"
+                            >
+                              إزالة الصورة
+                            </button>
+                          )}
                         </label>
 
                         <label className="text-sm font-bold text-slate-700 sm:col-span-2">
@@ -2100,7 +2948,10 @@ async function deleteAnnouncement(id) {
 
                         <button
                           type="button"
-                          onClick={() => setCardForm(null)}
+                          onClick={() => {
+                            setCardForm(null)
+                            setCardImageFile(null)
+                          }}
                           className={`${buttonClass} border border-slate-200 bg-white text-slate-600`}
                         >
                           إلغاء
@@ -2121,9 +2972,17 @@ async function deleteAnnouncement(id) {
                           className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-100 p-4"
                         >
                           <div className="flex min-w-0 items-center gap-3">
-                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-green-50 text-xl">
-                              {iconMap[card.icon] || "📌"}
-                            </span>
+                            {card.image_url ? (
+                              <img
+                                src={card.image_url}
+                                alt={card.title}
+                                className="h-12 w-12 shrink-0 rounded-xl object-cover"
+                              />
+                            ) : (
+                              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-green-50 text-xl">
+                                {iconMap[card.icon] || "📌"}
+                              </span>
+                            )}
 
                             <div className="min-w-0">
                               <p className="font-bold text-slate-800">
@@ -2131,7 +2990,7 @@ async function deleteAnnouncement(id) {
                               </p>
 
                               <p className="mt-1 text-xs text-slate-400">
-                                {section?.name || "قسم غير معروف"} ·{" "}
+                                {section ? getSectionPath(adminSections, section.id) : "قسم غير معروف"} ·{" "}
                                 {card.content_type || "نص"}
                               </p>
 
@@ -2711,6 +3570,172 @@ async function deleteAnnouncement(id) {
     </div>
   </section>
 )}
+{activeTab === "ticker" && (
+  <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+    <div className="mb-6">
+      <h3 className="text-xl font-bold text-slate-800">إدارة شريط الإعلانات</h3>
+      <p className="mt-2 text-sm leading-7 text-slate-500">
+        أضف رسائل نصية قصيرة تظهر بشكل متحرك أسفل الواجهة الرئيسية. يمكنك تفعيل الإعلان أو إيقافه أو تعديله أو حذفه.
+      </p>
+    </div>
+
+    <form onSubmit={saveTickerAnnouncement} className="space-y-4 rounded-xl bg-slate-50 p-4">
+      <div>
+        <label className="mb-2 block text-sm font-bold text-slate-700">نص الإعلان</label>
+        <textarea
+          value={tickerForm.content}
+          onChange={(e) => setTickerForm((current) => ({ ...current, content: e.target.value }))}
+          rows={3}
+          maxLength={500}
+          required
+          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none focus:border-green-600"
+          placeholder="اكتب نص الإعلان الذي سيظهر في الشريط..."
+        />
+        <p className="mt-1 text-xs text-slate-400">حتى 500 حرف.</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="flex items-center gap-3 rounded-xl bg-white p-4 text-sm font-bold text-slate-700">
+          <input
+            type="checkbox"
+            checked={tickerForm.is_active}
+            onChange={(e) => setTickerForm((current) => ({ ...current, is_active: e.target.checked }))}
+            className="h-5 w-5 accent-green-700"
+          />
+          تفعيل الإعلان وإظهاره للزوار
+        </label>
+        <div>
+          <label className="mb-2 block text-sm font-bold text-slate-700">ترتيب الظهور</label>
+          <input
+            type="number"
+            min="0"
+            value={tickerForm.sort_order}
+            onChange={(e) => setTickerForm((current) => ({ ...current, sort_order: e.target.value }))}
+            className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={tickerSaving} className="rounded-xl bg-green-700 px-6 py-3 text-sm font-bold text-white hover:bg-green-800 disabled:opacity-60">
+          {tickerSaving ? "جارٍ الحفظ..." : editingTickerId ? "حفظ التعديلات" : "إضافة الإعلان"}
+        </button>
+        {editingTickerId && (
+          <button type="button" onClick={resetTickerForm} className="rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-bold text-slate-600">
+            إلغاء التعديل
+          </button>
+        )}
+      </div>
+    </form>
+
+    {tickerMessage && <p className="mt-4 rounded-xl bg-green-50 p-3 text-sm leading-6 text-green-800">{tickerMessage}</p>}
+
+    <div className="mt-8">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h4 className="text-lg font-bold text-slate-800">الإعلانات النصية</h4>
+        <button type="button" onClick={loadTickerAnnouncements} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50">تحديث القائمة</button>
+      </div>
+      {tickerLoading ? (
+        <p className="py-6 text-center text-sm text-slate-500">جارٍ تحميل الإعلانات...</p>
+      ) : tickerAnnouncements.length === 0 ? (
+        <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">لا توجد إعلانات نصية حتى الآن.</p>
+      ) : (
+        <div className="space-y-3">
+          {tickerAnnouncements.map((item) => (
+            <article key={item.id} className="rounded-xl border border-slate-200 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">{item.content}</p>
+                <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${item.is_active ? "bg-green-50 text-green-700" : "bg-slate-100 text-slate-500"}`}>
+                  {item.is_active ? "مفعّل ويظهر للزوار" : "متوقف"}
+                </span>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => { setEditingTickerId(item.id); setTickerForm({ content: item.content || "", is_active: item.is_active, sort_order: item.sort_order ?? 0 }); setTickerMessage(""); }} className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700">تعديل</button>
+                <button type="button" onClick={() => toggleTickerAnnouncement(item)} className={`rounded-lg px-3 py-2 text-xs font-bold ${item.is_active ? "bg-amber-50 text-amber-800" : "bg-green-50 text-green-800"}`}>
+                  {item.is_active ? "إيقاف" : "تفعيل"}
+                </button>
+                <button type="button" onClick={() => deleteTickerAnnouncement(item.id)} className="rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-700">حذف</button>
+                <span className="self-center text-xs text-slate-400">الترتيب: {item.sort_order}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  </section>
+)}
+
+{activeTab === "notifications" && (
+  <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm sm:p-7">
+    <div className="mb-6">
+      <h3 className="text-xl font-bold text-slate-800">
+        إرسال الإشعارات
+      </h3>
+      <p className="mt-2 text-sm text-slate-500">
+        أرسل إشعارًا فوريًا للأجهزة التي فعّلت إشعارات رفيق.
+      </p>
+    </div>
+
+    <div className="space-y-4 rounded-xl bg-slate-50 p-4">
+      <div>
+        <label className="mb-2 block text-sm font-bold text-slate-700">
+          عنوان الإشعار
+        </label>
+        <input
+          type="text"
+          maxLength={120}
+          value={notificationTitle}
+          onChange={(e) => setNotificationTitle(e.target.value)}
+          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+          placeholder="مثال: إعلان مهم من رفيق"
+        />
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-bold text-slate-700">
+          نص الإشعار
+        </label>
+        <textarea
+          rows={4}
+          maxLength={500}
+          value={notificationBody}
+          onChange={(e) => setNotificationBody(e.target.value)}
+          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+          placeholder="اكتب نص الإشعار..."
+        />
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-bold text-slate-700">
+          الرابط عند الضغط على الإشعار (اختياري)
+        </label>
+        <input
+          type="text"
+          value={notificationUrl}
+          onChange={(e) => setNotificationUrl(e.target.value)}
+          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"
+          placeholder="/"
+        />
+      </div>
+
+      <button
+        type="button"
+        onClick={sendPushNotification}
+        disabled={notificationSending}
+        className="rounded-xl bg-green-700 px-6 py-3 text-sm font-bold text-white hover:bg-green-800 disabled:opacity-60"
+      >
+        {notificationSending ? "جارٍ الإرسال..." : "إرسال الإشعار"}
+      </button>
+
+      {notificationMessage && (
+        <p className="rounded-xl bg-white p-3 text-sm font-bold text-slate-700">
+          {notificationMessage}
+        </p>
+      )}
+    </div>
+  </section>
+)}
+              {activeTab === "appointments" && <AppointmentAdminPanel />}
 
             </>
           )}
@@ -2788,7 +3813,8 @@ async function deleteAnnouncement(id) {
     type="button"
     onClick={subscribeToPush}
     disabled={!pushSupported || pushLoading}
-    className="rounded-xl border border-green-200 bg-white px-3 py-3 text-xs font-bold text-green-800 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+    //"rounded-xl border border-green-200 bg-white px-3 py-3 text-xs font-bold text-green-800 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+    className="rounded-xl bg-green-700 px-3 py-3 text-xs font-bold text-white transition hover:bg-green-800 sm:text-sm"
   >
     {pushLoading
       ? "جارٍ التفعيل..."
@@ -2796,8 +3822,16 @@ async function deleteAnnouncement(id) {
       ? "الإشعارات غير مدعومة"
       : pushPermission === "denied"
       ? "الإشعارات محظورة"
-      : "تفعيل الإشعارات 🔔"}
+      : "🔔"}
   </button>
+  <button
+    type="button"
+    onClick={() => navigate("/appointments")}
+    className="rounded-xl bg-green-700 px-3 py-3 text-xs font-bold text-white transition hover:bg-green-800 sm:text-sm"
+  >
+    خدمة التواصل المرئي مع الملحقية
+  </button>
+  
 
   <button
     type="button"
@@ -2838,9 +3872,17 @@ async function deleteAnnouncement(id) {
               {!selectedCard ? (
                 <>
                   <div className="mb-8">
-                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
-                      {iconMap[selectedSection.icon] || "📌"}
-                    </div>
+                    {selectedSection.image_url ? (
+                      <img
+                        src={selectedSection.image_url}
+                        alt={selectedSection.name}
+                        className="mb-5 max-h-64 w-full rounded-2xl object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
+                        {iconMap[selectedSection.icon] || "📌"}
+                      </div>
+                    )}
 
                     <h1 className="mt-5 text-3xl font-black text-slate-900">
                       {selectedSection.name}
@@ -2851,6 +3893,52 @@ async function deleteAnnouncement(id) {
                         "تصفح الخدمات والمعلومات المتاحة في هذا القسم."}
                     </p>
                   </div>
+
+                  {publicSubsections.length > 0 && (
+                    <div className="mb-8">
+                      <h2 className="mb-4 text-xl font-black text-slate-900">
+                        الأقسام الفرعية
+                      </h2>
+                      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                        {publicSubsections.map((subsection) => {
+                          const style =
+                            colorMap[subsection.color?.toLowerCase()] || colorMap.green
+                          return (
+                            <button
+                              type="button"
+                              key={subsection.id}
+                              onClick={() => openSection(subsection)}
+                              className={`group rounded-2xl border border-slate-100 bg-white p-5 text-right shadow-sm transition duration-300 hover:-translate-y-1 ${style.hover} hover:shadow-xl`}
+                            >
+                              {subsection.image_url ? (
+                                <img
+                                  src={subsection.image_url}
+                                  alt={subsection.name}
+                                  className="mb-4 h-32 w-full rounded-xl object-cover"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${style.icon} text-2xl`}>
+                                  {iconMap[subsection.icon] || "📌"}
+                                </div>
+                              )}
+                              <h3 className={`mt-2 text-lg font-bold text-slate-800 ${style.title}`}>
+                                {subsection.name}
+                              </h3>
+                              {subsection.description && (
+                                <p className="mt-2 text-sm leading-7 text-slate-500">
+                                  {subsection.description}
+                                </p>
+                              )}
+                              <span className={`mt-4 block text-sm font-bold ${style.link}`}>
+                                استعراض القسم ←
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {cardsLoading && (
                     <div className="py-12 text-center text-slate-500">
@@ -2867,7 +3955,8 @@ async function deleteAnnouncement(id) {
 
                   {!cardsLoading &&
                     !cardsError &&
-                    publicCards.length === 0 && (
+                    publicCards.length === 0 &&
+                    publicSubsections.length === 0 && (
                       <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-slate-500">
                         لا توجد خدمات منشورة في هذا القسم حالياً.
                       </div>
@@ -2889,11 +3978,20 @@ async function deleteAnnouncement(id) {
                               onClick={() => openCard(card)}
                               className={`group rounded-2xl border border-slate-100 bg-white p-6 text-right shadow-sm transition duration-300 hover:-translate-y-1 ${style.hover} hover:shadow-xl`}
                             >
-                              <div
-                                className={`flex h-14 w-14 items-center justify-center rounded-2xl ${style.icon} text-2xl`}
-                              >
-                                {iconMap[card.icon] || "📌"}
-                              </div>
+                              {card.image_url ? (
+                                <img
+                                  src={card.image_url}
+                                  alt={card.title}
+                                  className="mb-4 h-36 w-full rounded-xl object-cover"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <div
+                                  className={`flex h-14 w-14 items-center justify-center rounded-2xl ${style.icon} text-2xl`}
+                                >
+                                  {iconMap[card.icon] || "📌"}
+                                </div>
+                              )}
 
                               <h2
                                 className={`mt-5 text-lg font-bold text-slate-800 ${style.title}`}
@@ -2919,9 +4017,17 @@ async function deleteAnnouncement(id) {
                 </>
               ) : (
                 <article className="mx-auto max-w-3xl rounded-3xl border border-slate-100 bg-white p-6 shadow-sm sm:p-10">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
-                    {iconMap[selectedCard.icon] || "📌"}
-                  </div>
+                  {selectedCard.image_url ? (
+                    <img
+                      src={selectedCard.image_url}
+                      alt={selectedCard.title}
+                      className="mb-5 max-h-72 w-full rounded-2xl object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
+                      {iconMap[selectedCard.icon] || "📌"}
+                    </div>
+                  )}
 
                   <h1 className="mt-5 text-2xl font-black text-slate-900">
                     {selectedCard.title}
@@ -2988,6 +4094,47 @@ async function deleteAnnouncement(id) {
           </section>
         ) : (
           <>
+            {publicTickerAnnouncements.length > 0 && (
+              <section dir="rtl" className="mx-auto max-w-7xl px-4 pb-8 sm:px-5 lg:px-8">
+                <style>{`
+                  @keyframes rafiq-ticker-scroll {
+                    from { transform: translateX(0); }
+                    to { transform: translateX(-50%); }
+                  }
+                  .rafig-ticker-track {
+                    display: flex;
+                    width: max-content;
+                    animation: rafiq-ticker-scroll 32s linear infinite;
+                  }
+                  .rafig-ticker:hover .rafig-ticker-track {
+                    animation-play-state: paused;
+                  }
+                  @media (prefers-reduced-motion: reduce) {
+                    .rafig-ticker-track { animation: none; }
+                  }
+                `}</style>
+                <div className="rafig-ticker overflow-hidden rounded-2xl border border-green-200 bg-green-800 text-white shadow-sm">
+                  <div className="flex items-center gap-3 px-3 py-3 sm:px-5">
+                    <span className="shrink-0 rounded-lg bg-white/15 px-3 py-2 text-xs font-black sm:text-sm">تنويهات رفيق</span>
+                    <div className="min-w-0 flex-1 overflow-hidden">
+                      <div className="rafig-ticker-track">
+                        {[0, 1].map((copy) => (
+                          <div key={copy} className="flex shrink-0 items-center gap-8 pl-8" aria-hidden={copy === 1}>
+                            {publicTickerAnnouncements.map((item) => (
+                              <span key={`${copy}-${item.id}`} className="inline-flex items-center gap-3 whitespace-nowrap text-sm font-semibold leading-7 sm:text-base">
+                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-green-200" />
+                                {item.content}
+                              </span>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
            <section className="mx-auto max-w-7xl px-4 pb-14 pt-8 sm:px-5 md:pt-12 lg:px-8 lg:pb-16 lg:pt-16">
   <div className="rafeeq-hero-bg relative overflow-hidden rounded-[2rem] border border-green-100 px-5 py-10 shadow-sm sm:px-8 sm:py-12 lg:px-16 lg:py-14">
 
@@ -3019,6 +4166,26 @@ async function deleteAnnouncement(id) {
       <p className="mx-auto mt-4 max-w-3xl text-base leading-9 text-white sm:text-lg">
         وجهتك للوصول إلى المعلومات الموثوقة والخدمات والجهات المهمة التي تحتاج إليها خلال دراستك وحياتك في الأردن، لتجد احتياجاتك في مكان واحد وبكل سهولة.
       </p>
+
+      {!isAppInstalled && !installDismissed && installPrompt && (
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={installRafiqApp}
+            disabled={installingApp}
+            className="rounded-xl bg-white px-7 py-3.5 text-sm font-black text-green-800 shadow-lg transition hover:-translate-y-0.5 hover:bg-green-50 disabled:cursor-wait disabled:opacity-70 sm:text-base"
+          >
+            {installingApp ? "جارٍ فتح التثبيت..." : "📲 تثبيت تطبيق رفيق"}
+          </button>
+          <button
+            type="button"
+            onClick={dismissInstallButton}
+            className="rounded-xl border border-white/50 bg-white/10 px-5 py-3.5 text-sm font-bold text-white transition hover:bg-white/20"
+          >
+            ليس الآن
+          </button>
+        </div>
+      )}
 
       {/* مجالات رفيق */}
       <div className="mx-auto mt-9 grid max-w-2xl grid-cols-3 gap-3 sm:gap-5">
@@ -3258,11 +4425,20 @@ async function deleteAnnouncement(id) {
                           onClick={() => openSection(section)}
                           className={`group rounded-2xl border border-slate-100 bg-[#fcfdfc] p-6 text-right transition duration-300 hover:-translate-y-1 ${style.hover} hover:bg-white hover:shadow-xl hover:shadow-green-900/5`}
                         >
-                          <div
-                            className={`flex h-14 w-14 items-center justify-center rounded-2xl ${style.icon} text-2xl transition`}
-                          >
-                            {icon}
-                          </div>
+                          {section.image_url ? (
+                            <img
+                              src={section.image_url}
+                              alt={section.name}
+                              className="mb-4 h-36 w-full rounded-xl object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div
+                              className={`flex h-14 w-14 items-center justify-center rounded-2xl ${style.icon} text-2xl transition`}
+                            >
+                              {icon}
+                            </div>
+                          )}
 
                           <h3
                             className={`mt-5 text-lg font-bold text-slate-800 ${style.title}`}
