@@ -3810,27 +3810,44 @@ async function deleteTickerAnnouncement(id) {
 
           <div className="flex shrink-0 items-center gap-2">
   <button
-    type="button"
-    onClick={subscribeToPush}
-    disabled={!pushSupported || pushLoading}
-    //"rounded-xl border border-green-200 bg-white px-3 py-3 text-xs font-bold text-green-800 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
-    className="rounded-xl bg-green-700 px-3 py-3 text-xs font-bold text-white transition hover:bg-green-800 sm:text-sm"
-  >
-    {pushLoading
-      ? "جارٍ التفعيل..."
-      : !pushSupported
-      ? "الإشعارات غير مدعومة"
-      : pushPermission === "denied"
-      ? "الإشعارات محظورة"
-      : "🔔"}
-  </button>
+  type="button"
+  onClick={subscribeToPush}
+  disabled={!pushSupported || pushLoading}
+  aria-label="تفعيل الإشعارات"
+  title="تفعيل الإشعارات"
+  //"rounded-xl border border-green-200 bg-white px-3 py-3 text-xs font-bold text-green-800 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+  className="rounded-xl bg-green-700 px-3 py-3 text-xs font-bold text-white transition hover:bg-green-800 sm:text-sm"
+>
+  {pushLoading
+    ? "جارٍ التفعيل..."
+    : !pushSupported
+    ? "الإشعارات غير مدعومة"
+    : pushPermission === "denied"
+    ? "الإشعارات محظورة"
+    : "🔔"}
+</button>
   <button
-    type="button"
-    onClick={() => navigate("/appointments")}
-    className="rounded-xl bg-green-700 px-3 py-3 text-xs font-bold text-white transition hover:bg-green-800 sm:text-sm"
+  type="button"
+  onClick={() => navigate("/appointments")}
+  aria-label="خدمة التواصل المرئي مع الملحقية"
+  title="خدمة التواصل المرئي مع الملحقية"
+  className="inline-flex items-center justify-center rounded-xl bg-green-700 p-3 text-white transition hover:bg-green-800"
+>
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="22"
+    height="22"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="white"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
   >
-    خدمة التواصل المرئي مع الملحقية
-  </button>
+    <rect x="3" y="6" width="13" height="12" rx="2" />
+    <path d="m16 10 5-3v10l-5-3" />
+  </svg>
+</button>
   
 
   <button
