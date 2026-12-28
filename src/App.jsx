@@ -3941,15 +3941,10 @@ async function deleteTickerAnnouncement(id) {
                                   {iconMap[subsection.icon] || "📌"}
                                 </div>
                               )}
-                              <div className="min-w-0 flex-1 break-words">
+                              <div className="min-w-0 flex-1 self-center break-words">
                                 <h3 className={`text-lg font-bold text-slate-800 ${style.title}`}>
                                   {subsection.name}
                                 </h3>
-                                {subsection.description && (
-                                  <p className="mt-2 text-sm leading-7 text-slate-500">
-                                    {subsection.description}
-                                  </p>
-                                )}
                                 <span className={`mt-4 block text-sm font-bold ${style.link}`}>
                                   استعراض القسم ←
                                 </span>
@@ -4212,7 +4207,7 @@ async function deleteTickerAnnouncement(id) {
       )}
 
       {/* مجالات رفيق */}
-      <div className="mx-auto mt-9 grid max-w-2xl grid-cols-3 gap-3 sm:gap-5">
+      {/* <div className="mx-auto mt-9 grid max-w-2xl grid-cols-3 gap-3 sm:gap-5">
 
         <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
           <div className="text-3xl"></div>
@@ -4258,7 +4253,7 @@ async function deleteTickerAnnouncement(id) {
 
           
 
-      </div>
+      </div>*/}
 
       {/* العبارة الختامية */}
       <div className="mt-8 inline-flex items-center gap-3 rounded-full border border-white/60 bg-white/90 px-5 py-3 shadow-sm backdrop-blur-sm">
@@ -4463,24 +4458,15 @@ async function deleteTickerAnnouncement(id) {
                               {icon}
                             </div>
                           )}
-                          <div className="min-w-0 flex-1 break-words">
-                            <h3
-                              className={`text-lg font-bold text-slate-800 ${style.title}`}
-                            >
-                              {section.name}
-                            </h3>
+                          <div className="min-w-0 flex-1 self-center break-words">
+  <h3 className={`text-lg font-bold text-slate-800 ${style.title}`}>
+    {section.name}
+  </h3>
 
-                            <p className="mt-3 text-sm leading-7 text-slate-500">
-                              {section.description ||
-                                "اكتشف المعلومات والخدمات المتاحة في هذا القسم."}
-                            </p>
-
-                            <div
-                              className={`mt-5 text-sm font-bold ${style.link}`}
-                            >
-                              عرض التفاصيل ←
-                            </div>
-                          </div>
+  <div className={`mt-4 text-sm font-bold ${style.link}`}>
+    عرض التفاصيل ←
+  </div>
+</div>
                         </button>
                       )
                     })}
