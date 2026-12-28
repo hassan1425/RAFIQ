@@ -3888,27 +3888,29 @@ async function deleteTickerAnnouncement(id) {
 
               {!selectedCard ? (
                 <>
-                  <div className="mb-8">
+                  <div className="mb-8 flex items-start gap-4 sm:gap-6">
                     {selectedSection.image_url ? (
                       <img
                         src={selectedSection.image_url}
                         alt={selectedSection.name}
-                        className="mb-5 max-h-64 w-full rounded-2xl object-cover"
+                        className="h-28 w-28 shrink-0 rounded-2xl object-cover sm:h-52 sm:w-72"
                       />
                     ) : (
-                      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-green-50 text-3xl">
                         {iconMap[selectedSection.icon] || "📌"}
                       </div>
                     )}
 
-                    <h1 className="mt-5 text-3xl font-black text-slate-900">
-                      {selectedSection.name}
-                    </h1>
+                    <div className="min-w-0 flex-1 break-words">
+                      <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
+                        {selectedSection.name}
+                      </h1>
 
-                    <p className="mt-3 max-w-2xl leading-8 text-slate-500">
-                      {selectedSection.description ||
-                        "تصفح الخدمات والمعلومات المتاحة في هذا القسم."}
-                    </p>
+                      <p className="mt-3 max-w-2xl leading-8 text-slate-500">
+                        {selectedSection.description ||
+                          "تصفح الخدمات والمعلومات المتاحة في هذا القسم."}
+                      </p>
+                    </div>
                   </div>
 
                   {publicSubsections.length > 0 && (
@@ -3916,7 +3918,7 @@ async function deleteTickerAnnouncement(id) {
                       <h2 className="mb-4 text-xl font-black text-slate-900">
                         الأقسام الفرعية
                       </h2>
-                      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                         {publicSubsections.map((subsection) => {
                           const style =
                             colorMap[subsection.color?.toLowerCase()] || colorMap.green
@@ -3925,31 +3927,33 @@ async function deleteTickerAnnouncement(id) {
                               type="button"
                               key={subsection.id}
                               onClick={() => openSection(subsection)}
-                              className={`group rounded-2xl border border-slate-100 bg-white p-5 text-right shadow-sm transition duration-300 hover:-translate-y-1 ${style.hover} hover:shadow-xl`}
+                              className={`group flex items-start gap-4 rounded-2xl border border-slate-100 bg-white p-5 text-right shadow-[0_4px_16px_rgba(15,23,42,0.10)] transition duration-300 hover:-translate-y-1 ${style.hover} hover:shadow-xl`}
                             >
                               {subsection.image_url ? (
                                 <img
                                   src={subsection.image_url}
                                   alt={subsection.name}
-                                  className="mb-4 h-32 w-full rounded-xl object-cover"
+                                  className="h-24 w-24 shrink-0 rounded-xl object-cover sm:h-28 sm:w-28"
                                   loading="lazy"
                                 />
                               ) : (
-                                <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${style.icon} text-2xl`}>
+                                <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${style.icon} text-2xl`}>
                                   {iconMap[subsection.icon] || "📌"}
                                 </div>
                               )}
-                              <h3 className={`mt-2 text-lg font-bold text-slate-800 ${style.title}`}>
-                                {subsection.name}
-                              </h3>
-                              {subsection.description && (
-                                <p className="mt-2 text-sm leading-7 text-slate-500">
-                                  {subsection.description}
-                                </p>
-                              )}
-                              <span className={`mt-4 block text-sm font-bold ${style.link}`}>
-                                استعراض القسم ←
-                              </span>
+                              <div className="min-w-0 flex-1 break-words">
+                                <h3 className={`text-lg font-bold text-slate-800 ${style.title}`}>
+                                  {subsection.name}
+                                </h3>
+                                {subsection.description && (
+                                  <p className="mt-2 text-sm leading-7 text-slate-500">
+                                    {subsection.description}
+                                  </p>
+                                )}
+                                <span className={`mt-4 block text-sm font-bold ${style.link}`}>
+                                  استعراض القسم ←
+                                </span>
+                              </div>
                             </button>
                           )
                         })}
@@ -3982,7 +3986,7 @@ async function deleteTickerAnnouncement(id) {
                   {!cardsLoading &&
                     !cardsError &&
                     publicCards.length > 0 && (
-                      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                         {publicCards.map((card) => {
                           const style =
                             colorMap[card.color?.toLowerCase()] ||
@@ -3993,39 +3997,40 @@ async function deleteTickerAnnouncement(id) {
                               type="button"
                               key={card.id}
                               onClick={() => openCard(card)}
-                              className={`group rounded-2xl border border-slate-100 bg-white p-6 text-right shadow-sm transition duration-300 hover:-translate-y-1 ${style.hover} hover:shadow-xl`}
+                              className={`group flex items-start gap-4 rounded-2xl border border-slate-100 bg-white p-6 text-right shadow-[0_4px_16px_rgba(15,23,42,0.10)] transition duration-300 hover:-translate-y-1 ${style.hover} hover:shadow-xl`}
                             >
                               {card.image_url ? (
                                 <img
                                   src={card.image_url}
                                   alt={card.title}
-                                  className="mb-4 h-36 w-full rounded-xl object-cover"
+                                  className="h-24 w-24 shrink-0 rounded-xl object-cover sm:h-28 sm:w-28"
                                   loading="lazy"
                                 />
                               ) : (
                                 <div
-                                  className={`flex h-14 w-14 items-center justify-center rounded-2xl ${style.icon} text-2xl`}
+                                  className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${style.icon} text-2xl`}
                                 >
                                   {iconMap[card.icon] || "📌"}
                                 </div>
                               )}
+                              <div className="min-w-0 flex-1 break-words">
+                                <h2
+                                  className={`text-lg font-bold text-slate-800 ${style.title}`}
+                                >
+                                  {card.title}
+                                </h2>
 
-                              <h2
-                                className={`mt-5 text-lg font-bold text-slate-800 ${style.title}`}
-                              >
-                                {card.title}
-                              </h2>
+                                <p className="mt-3 text-sm leading-7 text-slate-500">
+                                  {card.description ||
+                                    "اضغط لعرض تفاصيل الخدمة."}
+                                </p>
 
-                              <p className="mt-3 text-sm leading-7 text-slate-500">
-                                {card.description ||
-                                  "اضغط لعرض تفاصيل الخدمة."}
-                              </p>
-
-                              <span
-                                className={`mt-5 block text-sm font-bold ${style.link}`}
-                              >
-                                عرض التفاصيل ←
-                              </span>
+                                <span
+                                  className={`mt-5 block text-sm font-bold ${style.link}`}
+                                >
+                                  عرض التفاصيل ←
+                                </span>
+                              </div>
                             </button>
                           )
                         })}
@@ -4033,78 +4038,80 @@ async function deleteTickerAnnouncement(id) {
                     )}
                 </>
               ) : (
-                <article className="mx-auto max-w-3xl rounded-3xl border border-slate-100 bg-white p-6 shadow-sm sm:p-10">
+                <article className="mx-auto flex max-w-5xl flex-col items-start gap-6 md:flex-row rounded-3xl border border-slate-100 bg-white p-6 shadow-[0_4px_16px_rgba(15,23,42,0.10)] sm:p-10">
                   {selectedCard.image_url ? (
                     <img
                       src={selectedCard.image_url}
                       alt={selectedCard.title}
-                      className="mb-5 max-h-72 w-full rounded-2xl object-cover"
+                      className="max-h-72 w-full rounded-2xl object-cover md:h-64 md:max-h-none md:w-80 md:shrink-0"
                     />
                   ) : (
-                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-green-50 text-3xl">
                       {iconMap[selectedCard.icon] || "📌"}
                     </div>
                   )}
 
-                  <h1 className="mt-5 text-2xl font-black text-slate-900">
-                    {selectedCard.title}
-                  </h1>
+                  <div className="w-full min-w-0 flex-1 break-words">
+                    <h1 className="text-2xl font-black text-slate-900">
+                      {selectedCard.title}
+                    </h1>
 
-                  {selectedCard.description && (
-                    <p className="mt-4 leading-8 text-slate-500">
-                      {selectedCard.description}
-                    </p>
-                  )}
-
-                  {selectedCard.content_type !== "phone" && (
-                    <div className="mt-8 whitespace-pre-wrap break-words text-base leading-9 text-slate-700">
-                      {typeof selectedCard.content === "string"
-                        ? selectedCard.content
-                        : JSON.stringify(selectedCard.content ?? "", null, 2)}
-                    </div>
-                  )}
-
-                  {selectedCard.content_type === "phone" &&
-                    typeof selectedCard.content === "string" &&
-                    selectedCard.content.trim() && (
-                      <a
-                        href={`tel:${selectedCard.content.replace(
-                          /[^\d+*#]/g,
-                          ""
-                        )}`}
-                        className="mt-6 inline-flex rounded-xl bg-green-700 px-6 py-3 font-bold text-white transition hover:bg-green-800"
-                      >
-                        <span dir="ltr">
-                          اتصال: {selectedCard.content}
-                        </span>
-                      </a>
+                    {selectedCard.description && (
+                      <p className="mt-4 leading-8 text-slate-500">
+                        {selectedCard.description}
+                      </p>
                     )}
 
-                  {selectedCard.content_type === "link" &&
-                    typeof selectedCard.content === "string" &&
-                    /^https?:\/\//i.test(selectedCard.content.trim()) && (
-                      <a
-                        href={selectedCard.content.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-6 inline-flex rounded-xl bg-green-700 px-6 py-3 font-bold text-white transition hover:bg-green-800"
-                      >
-                        زيارة الرابط
-                      </a>
+                    {selectedCard.content_type !== "phone" && (
+                      <div className="mt-8 whitespace-pre-wrap break-words text-base leading-9 text-slate-700">
+                        {typeof selectedCard.content === "string"
+                          ? selectedCard.content
+                          : JSON.stringify(selectedCard.content ?? "", null, 2)}
+                      </div>
                     )}
 
-                  {selectedCard.source_url && (
-                    <div className="mt-8 border-t border-slate-100 pt-5">
-                      <a
-                        href={selectedCard.source_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm font-bold text-green-700 underline"
-                      >
-                        مصدر المعلومات
-                      </a>
-                    </div>
-                  )}
+                    {selectedCard.content_type === "phone" &&
+                      typeof selectedCard.content === "string" &&
+                      selectedCard.content.trim() && (
+                        <a
+                          href={`tel:${selectedCard.content.replace(
+                            /[^\d+*#]/g,
+                            ""
+                          )}`}
+                          className="mt-6 inline-flex rounded-xl bg-green-700 px-6 py-3 font-bold text-white transition hover:bg-green-800"
+                        >
+                          <span dir="ltr">
+                            اتصال: {selectedCard.content}
+                          </span>
+                        </a>
+                      )}
+
+                    {selectedCard.content_type === "link" &&
+                      typeof selectedCard.content === "string" &&
+                      /^https?:\/\//i.test(selectedCard.content.trim()) && (
+                        <a
+                          href={selectedCard.content.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-6 inline-flex rounded-xl bg-green-700 px-6 py-3 font-bold text-white transition hover:bg-green-800"
+                        >
+                          زيارة الرابط
+                        </a>
+                      )}
+
+                    {selectedCard.source_url && (
+                      <div className="mt-8 border-t border-slate-100 pt-5">
+                        <a
+                          href={selectedCard.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm font-bold text-green-700 underline"
+                        >
+                          مصدر المعلومات
+                        </a>
+                      </div>
+                    )}
+                  </div>
                 </article>
               )}
             </div>
@@ -4208,42 +4215,42 @@ async function deleteTickerAnnouncement(id) {
       <div className="mx-auto mt-9 grid max-w-2xl grid-cols-3 gap-3 sm:gap-5">
 
         <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
-          <div className="text-3xl">🏛️</div>
+          <div className="text-3xl"></div>
           <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
             الجهات الرسمية
           </p>
         </div>
 
         <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
-        <div className="text-3xl">🎓</div>
+        <div className="text-3xl"></div>
           <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
            الدراسة
           </p>
         </div>
 
         <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
-          <div className="text-3xl">🤝</div>
+          <div className="text-3xl"></div>
           <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
-            الخدمات
+          الخدمات
           </p>
         </div>
 
         <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
-          <div className="text-3xl">🏞️</div>
+          <div className="text-3xl"></div>
           <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
           الترفيه
           </p>
           </div>
 
           <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
-          <div className="text-3xl">🏟️</div>
+          <div className="text-3xl"></div>
           <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
           الرياضة
           </p>
           </div> 
 
           <div className="rounded-2xl border border-white/60 bg-white/90 px-2 py-5 text-center shadow-sm backdrop-blur-sm transition-colors">
-          <div className="text-3xl">💬</div>
+          <div className="text-3xl"></div>
           <p className="mt-3 text-sm font-bold text-slate-700 sm:text-base">
           التواصل
           </p>
@@ -4293,7 +4300,7 @@ async function deleteTickerAnnouncement(id) {
           .map((item) => (
             <article
               key={item.id}
-              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_4px_16px_rgba(15,23,42,0.10)]"
             >
               {item.media_url && item.media_type === "image" && (
                 <a
@@ -4427,7 +4434,7 @@ async function deleteTickerAnnouncement(id) {
                 )}
 
                 {!loading && !loadError && sections.length > 0 && (
-                  <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                     {sections.map((section) => {
                       const style =
                         colorMap[section.color?.toLowerCase()] ||
@@ -4440,38 +4447,39 @@ async function deleteTickerAnnouncement(id) {
                           type="button"
                           key={section.id}
                           onClick={() => openSection(section)}
-                          className={`group rounded-2xl border border-slate-100 bg-[#fcfdfc] p-6 text-right transition duration-300 hover:-translate-y-1 ${style.hover} hover:bg-white hover:shadow-xl hover:shadow-green-900/5`}
+                          className={`group flex items-start gap-4 rounded-2xl border border-slate-100 bg-[#fcfdfc] p-6 text-right shadow-[0_4px_16px_rgba(15,23,42,0.10)] transition duration-300 hover:-translate-y-1 ${style.hover} hover:bg-white hover:shadow-xl`}
                         >
                           {section.image_url ? (
                             <img
                               src={section.image_url}
                               alt={section.name}
-                              className="mb-4 h-36 w-full rounded-xl object-cover"
+                              className="h-24 w-24 shrink-0 rounded-xl object-cover sm:h-28 sm:w-28"
                               loading="lazy"
                             />
                           ) : (
                             <div
-                              className={`flex h-14 w-14 items-center justify-center rounded-2xl ${style.icon} text-2xl transition`}
+                              className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${style.icon} text-2xl transition`}
                             >
                               {icon}
                             </div>
                           )}
+                          <div className="min-w-0 flex-1 break-words">
+                            <h3
+                              className={`text-lg font-bold text-slate-800 ${style.title}`}
+                            >
+                              {section.name}
+                            </h3>
 
-                          <h3
-                            className={`mt-5 text-lg font-bold text-slate-800 ${style.title}`}
-                          >
-                            {section.name}
-                          </h3>
+                            <p className="mt-3 text-sm leading-7 text-slate-500">
+                              {section.description ||
+                                "اكتشف المعلومات والخدمات المتاحة في هذا القسم."}
+                            </p>
 
-                          <p className="mt-3 text-sm leading-7 text-slate-500">
-                            {section.description ||
-                              "اكتشف المعلومات والخدمات المتاحة في هذا القسم."}
-                          </p>
-
-                          <div
-                            className={`mt-5 text-sm font-bold ${style.link}`}
-                          >
-                            عرض التفاصيل ←
+                            <div
+                              className={`mt-5 text-sm font-bold ${style.link}`}
+                            >
+                              عرض التفاصيل ←
+                            </div>
                           </div>
                         </button>
                       )
