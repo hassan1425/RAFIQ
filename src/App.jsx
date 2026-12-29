@@ -532,7 +532,7 @@ function AppointmentBookingPage({ onBack }) {
         <div className="rounded-3xl border border-green-100 bg-white p-6 shadow-sm sm:p-9">
           <div className="mb-7 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">🎥</div>
-            <h1 className="mt-4 text-2xl font-black text-slate-900">طلب التواصل المرئي</h1>
+            <h1 className="mt-4 text-2xl font-black text-slate-900">طلب التواصل المرئي مع الملحقية الثقافية</h1>
             <p className="mt-3 text-sm leading-7 text-slate-500">اختر أحد المواعيد المتاحة وأرسل طلبك. ستصلك رسالة باستلام الطلب على بريدك الإلكتروني.</p>
           </div>
           {success ? (
@@ -1374,20 +1374,24 @@ const [notificationMessage, setNotificationMessage] = useState("")
   }
 
   function newSection(parentId = null) {
-    setSectionForm({
-      id: null,
-      name: "",
-      slug: "",
-      description: "",
-      icon: "landmark",
-      color: "green",
-      parent_id: parentId || null,
-      image_url: null,
-      sort_order: adminSections.length + 1,
-      is_published: true,
-    })
-    setSectionImageFile(null)
-  }
+  const safeParentId =
+    typeof parentId === "string" ? parentId : null
+
+  setSectionForm({
+    id: null,
+    name: "",
+    slug: "",
+    description: "",
+    icon: "landmark",
+    color: "green",
+    parent_id: safeParentId,
+    image_url: null,
+    sort_order: adminSections.length + 1,
+    is_published: true,
+  })
+
+  setSectionImageFile(null)
+}
 
   function editSection(section) {
     setSectionForm({ ...section, parent_id: section.parent_id || null })
